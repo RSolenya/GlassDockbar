@@ -50,7 +50,12 @@ WindowRole ClassifyWindow(HWND window) {
 
 bool IsFullscreen(HWND window, const RECT& monitor) {
     RECT rect{};
-    bool borderless = !(GetWindowLongPtrW(window, GWL_STYLE) & WS_CAPTION);
+    LONG_PTR style = GetWindowLongPtrW(window, GWL_STYLE);
+    bool borderless = !(style & (WS_CAPTION | WS_THICKFRAME));
+    wchar_t name[64]{};
+    GetClassNameW(window, name, std::size(name));
+    if (IsZoomed(window) && !wcscmp(name, L"CabinetWClass"))
+        return false;
     return ClassifyWindow(window) == WindowRole::Application && (!IsZoomed(window) || borderless) &&
            Visible(window) && GetWindowRect(window, &rect) && rect.left <= monitor.left &&
            rect.top <= monitor.top && rect.right >= monitor.right && rect.bottom >= monitor.bottom;
@@ -91,13 +96,21 @@ LayerTarget ResolveDockLayer(HWND foreground, HMONITOR monitor, MaximizeMode mod
 }
 
 HRESULT WindowLayer::Apply(HWND window, const LayerTarget& target) {
-    if (m_window == window && m_target == target &&
-        (target.placement != LayerPlacement::Behind || !Above(window, target.window)))
-        return S_FALSE;
     if (!IsWindow(window))
         return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
-    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
     bool topmost = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
+    HWND foreground = GetForegroundWindow();
+    bool covered = target.placement == LayerPlacement::Topmost && foreground && foreground != window &&
+                   Visible(foreground) && !(GetWindowLongPtrW(foreground, GWL_EXSTYLE) & WS_EX_TOPMOST) &&
+                   MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL) ==
+                       MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) &&
+                   !Above(window, foreground);
+    if (m_window == window && m_target == target &&
+        (target.placement == LayerPlacement::None ||
+         (target.placement == LayerPlacement::Behind && !Above(window, target.window)) ||
+         (target.placement == LayerPlacement::Topmost && topmost && !covered)))
+        return S_FALSE;
+    constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
     if (target.placement == LayerPlacement::Behind) {
         if (!target.window || GetWindowThreadProcessId(target.window, nullptr) != target.thread)
             return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
@@ -106,7 +119,7 @@ HRESULT WindowLayer::Apply(HWND window, const LayerTarget& target) {
             return HRESULT_FROM_WIN32(GetLastError());
         if (Above(window, target.window) && !SetWindowPos(window, target.window, 0, 0, 0, 0, flags))
             return HRESULT_FROM_WIN32(GetLastError());
-    } else if (target.placement == LayerPlacement::Topmost && !topmost &&
+    } else if (target.placement == LayerPlacement::Topmost && (!topmost || covered) &&
                !SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, flags)) {
         return HRESULT_FROM_WIN32(GetLastError());
     }
