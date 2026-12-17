@@ -39,7 +39,7 @@ DockSurface::~DockSurface() {
 }
 
 HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Settings& settings, double width,
-                           double height) {
+                           double height, HWND host, bool showSeparator) {
     if (!m_surface.Object()) {
         auto markup = L"<Border Name=\"GlassDockbarSurface\" Grid.Column=\"0\" Grid.ColumnSpan=\"5\" "
                       L"Canvas.ZIndex=\"-1\" IsHitTestVisible=\"False\" VerticalAlignment=\"Center\" "
@@ -57,7 +57,7 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
             return hr;
         }
     }
-    if (tray.Id() && !m_separator.Object()) {
+    if (showSeparator && tray.Id() && !m_separator.Object()) {
         PropertyValue parsed;
         HRESULT hr = ParseSetter(L"FrameworkElement.Tag",
                                  L"<Border Name=\"GlassDockbarSeparator\" Grid.Column=\"2\" Width=\"3\" "
@@ -119,7 +119,7 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
     if (FAILED(hr) || width <= 0) {
         return hr;
     }
-    HWND host = TaskbarWindow();
+    HWND targetHost = host ? host : TaskbarWindow();
     ComPtr<xaml::IGeneralTransform> transform;
     xaml::Rect bounds{};
     hr = m_surface.Object()->TransformToVisual(nullptr, transform.GetAddressOf());
@@ -128,8 +128,8 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
                                         &bounds);
     }
     bool liquid = false;
-    if (SUCCEEDED(hr) && host && !m_materialFailed) {
-        material::win32::SurfacePlacement placement{host,         bounds.x,      bounds.y,
+    if (SUCCEEDED(hr) && targetHost && !m_materialFailed) {
+        material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
                                                     bounds.width, bounds.height, radius};
         material::GlassStyle style;
         ElementBounds trayBounds;
@@ -168,10 +168,10 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
     return S_OK;
 }
 
-void DockSurface::Anchor(const Element& button) {
+void DockSurface::Anchor(const Element& button, HWND host) {
     ElementBounds bounds;
-    HWND host = TaskbarWindow();
-    if (!host || !m_surface.Object()) {
+    HWND targetHost = host ? host : TaskbarWindow();
+    if (!targetHost || !m_surface.Object()) {
         m_anchor.Reset();
         return;
     }
@@ -179,15 +179,16 @@ void DockSurface::Anchor(const Element& button) {
     xaml::Point top{};
     if (SUCCEEDED(m_surface.Object()->TransformToVisual(nullptr, transform.GetAddressOf())) &&
         SUCCEEDED(transform->TransformPoint({0, 0}, &top))) {
-        double scale = GetDpiForWindow(host) / 96.0;
+        double scale = GetDpiForWindow(targetHost) / 96.0;
         if (FAILED(button.Bounds(bounds)) || bounds.width <= 0) {
             RECT client{};
-            GetClientRect(host, &client);
+            GetClientRect(targetHost, &client);
             bounds.x = client.right / (2 * scale);
             bounds.width = 0;
         }
-        m_anchor.Publish(host, {static_cast<LONG>(std::lround((bounds.x + bounds.width / 2) * scale)),
-                                static_cast<LONG>(std::lround(top.y * scale))});
+        m_anchor.Publish(targetHost,
+                         {static_cast<LONG>(std::lround((bounds.x + bounds.width / 2) * scale)),
+                          static_cast<LONG>(std::lround(top.y * scale))});
     }
 }
 
