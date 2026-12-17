@@ -17,6 +17,7 @@ struct AppSettings {
     bool shellGlass = true;
     bool explorerGlass = true;
     bool contextMenuGlass = true;
+    bool notificationAboveTaskbar = true;
 
     bool operator==(const AppSettings&) const = default;
     bool HasEffects() const {
