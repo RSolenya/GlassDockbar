@@ -2,6 +2,7 @@
 #include "DockLayout.h"
 #include "LayoutError.h"
 #include "diag/Log.h"
+#include "module/xaml/XamlHost.h"
 #include <algorithm>
 #include <cmath>
 
@@ -17,9 +18,10 @@ DockGroup::~DockGroup() {
 }
 
 bool DockGroup::Matches(const Element& tray) const {
-    ElementInfo frameInfo, trayInfo, current, rootInfo;
+    ElementInfo frameInfo, trayInfo, current, rootInfo, hostInfo;
     if (!tray.Id() && !m_tray.Id() && SUCCEEDED(m_frame.Describe(frameInfo))) {
-        return frameInfo.parent == m_parent.Id();
+        return frameInfo.parent == m_parent.Id() &&
+               (!m_embeddedSurface || SUCCEEDED(m_surfaceHost.Describe(hostInfo)));
     }
     return tray.Id() == m_tray.Id() && SUCCEEDED(m_frame.Describe(frameInfo)) &&
            SUCCEEDED(m_tray.Describe(trayInfo)) && SUCCEEDED(m_parent.Describe(current)) &&
@@ -43,6 +45,20 @@ HRESULT DockGroup::Initialize() {
         return FAILED(hr) ? hr : E_INVALIDARG;
     }
     m_parent = m_elements.Get(frameInfo.parent);
+    m_surfaceHost = m_parent;
+    m_embeddedSurface = false;
+    constexpr IID panelId = {0xa50a4bbd, 0x8361, 0x469c, {0x90, 0xda, 0xe9, 0xa4, 0x0c, 0x74, 0x74, 0xdf}};
+    ComPtr<IInspectable> panelCheck;
+    if (!m_tray.Id() &&
+        FAILED(m_parent.Resolve(panelId, reinterpret_cast<void**>(panelCheck.GetAddressOf())))) {
+        auto grids = m_elements.Find({L"Windows.UI.Xaml.Controls.Grid", L"RootGrid", m_frame.Id()});
+        if (grids.empty())
+            grids = m_elements.Find({L"Windows.UI.Xaml.Controls.Grid", L"", m_frame.Id()});
+        if (grids.empty())
+            return HRESULT_FROM_WIN32(ERROR_NOT_READY);
+        m_surfaceHost = grids.front();
+        m_embeddedSurface = true;
+    }
     ElementSize frameSize;
     if (SUCCEEDED(m_frame.Size(frameSize)) && frameSize.height > 0)
         m_contentHeight = frameSize.height;
@@ -166,11 +182,13 @@ HRESULT DockGroup::Apply(const Settings& settings) {
     }
     double gap = m_tray.Id() ? DockSectionGap : 0;
     auto lists = m_elements.Find({L"", L"TaskbarFrameRepeater", m_frame.Id()});
-    hr = m_taskListWidth.Observe(lists.empty() ? Element{} : lists.front(), m_elements, m_invalidate);
+    Element repeater = lists.empty() ? Element{} : lists.front();
+    hr = m_taskListWidth.Observe(repeater, m_elements, m_invalidate);
     if (FAILED(hr))
         return LayoutError("frame.observe.items", m_frame, hr);
+    double available = 0;
     if (parentSize.width > 0) {
-        double available = std::max(160.0, parentSize.width - traySize.width - gap - 2 * DockHorizontalInset);
+        available = std::max(160.0, parentSize.width - traySize.width - gap - 2 * DockHorizontalInset);
         hr = Set(m_frame, L"FrameworkElement.MaxWidth", std::to_wstring(std::floor(available)));
         if (SUCCEEDED(hr))
             hr = Set(m_frame, L"FrameworkElement.MinWidth",
@@ -179,16 +197,23 @@ HRESULT DockGroup::Apply(const Settings& settings) {
             return hr;
         }
     }
+    double contentWidth = frameSize.width + traySize.width + gap;
+    if (m_embeddedSurface && available > 0)
+        contentWidth = std::min(contentWidth, std::floor(available));
     double contentHeight = m_tray.Id() ? std::max(m_contentHeight, metrics.height) : m_contentHeight;
-    auto geometry = ResolveDockGeometry(settings, frameSize.width + traySize.width + gap, contentHeight,
+    auto geometry = ResolveDockGeometry(settings, contentWidth, contentHeight,
                                         parentSize.width > 0 ? parentSize.width : 4096, gap);
     m_height = geometry.height;
+    double surfaceWidth = geometry.width;
+    if (m_embeddedSurface && available > 0)
+        surfaceWidth = std::min(surfaceWidth, std::floor(available));
     for (const auto& element : {m_parent, m_frame, m_tray}) {
         if (!element.Id())
             continue;
-        double height = element.Id() == m_parent.Id()  ? geometry.height
-                        : element.Id() == m_frame.Id() ? m_contentHeight
-                                                       : metrics.height;
+        double height = element.Id() == m_parent.Id()                       ? geometry.height
+                        : element.Id() == m_frame.Id() && m_embeddedSurface ? geometry.height
+                        : element.Id() == m_frame.Id()                      ? m_contentHeight
+                                                                            : metrics.height;
         for (const auto& rule : std::vector<StyleRule>{{L"FrameworkElement.Height", std::to_wstring(height)},
                                                        {L"FrameworkElement.VerticalAlignment", L"Center"}}) {
             hr = Set(element, rule.property, rule.value);
@@ -196,8 +221,21 @@ HRESULT DockGroup::Apply(const Settings& settings) {
                 return hr;
         }
     }
+    if (m_embeddedSurface && repeater.Id()) {
+        for (const auto& rule : std::vector<StyleRule>{
+                 {L"FrameworkElement.Height", std::to_wstring(m_contentHeight)},
+                 {L"FrameworkElement.VerticalAlignment", L"Center"}}) {
+            hr = Set(repeater, rule.property, rule.value);
+            if (FAILED(hr))
+                return hr;
+        }
+    }
     if (geometry.contentScale > 1) {
-        hr = ScaleContent(m_frame, {frameSize.width, m_contentHeight}, geometry.contentScale);
+        Element scaleTarget = (m_embeddedSurface && repeater.Id()) ? repeater : m_frame;
+        ElementSize scaleSize = frameSize;
+        if (m_embeddedSurface && repeater.Id())
+            repeater.Size(scaleSize);
+        hr = ScaleContent(scaleTarget, {scaleSize.width, m_contentHeight}, geometry.contentScale);
         if (SUCCEEDED(hr))
             hr = ScaleContent(m_tray, {traySize.width, metrics.height}, geometry.contentScale);
     } else {
@@ -205,9 +243,19 @@ HRESULT DockGroup::Apply(const Settings& settings) {
     }
     if (FAILED(hr))
         return hr;
-    hr = m_surface.Apply(m_parent, m_trayRoot, settings, geometry.width, geometry.height);
+    Element surfaceTray = m_trayRoot;
+    if (!surfaceTray.Id()) {
+        auto trays = m_elements.Find({L"", L"SystemTrayFrameGrid", m_frame.Id()});
+        if (!trays.empty())
+            surfaceTray = trays.front();
+    }
+    XamlHost xamlHost{};
+    HWND hostWindow =
+        SUCCEEDED(ResolveXamlHost(m_elements, m_frame, xamlHost)) ? xamlHost.window : nullptr;
+    hr = m_surface.Apply(m_surfaceHost, surfaceTray, settings, surfaceWidth, geometry.height, hostWindow,
+                         !m_embeddedSurface);
     if (FAILED(hr))
-        return LayoutError("surface.apply", m_parent, hr);
+        return LayoutError("surface.apply", m_surfaceHost, hr);
     ElementQuery query;
     query.ancestor = m_frame.Id();
     query.name = L"BackgroundFill";
@@ -232,8 +280,9 @@ HRESULT DockGroup::Apply(const Settings& settings) {
             return hr;
         }
     }
-    auto controls = m_elements.Find({L"", L"ControlCenterButton", m_trayRoot.Id()});
-    m_surface.Anchor(controls.empty() ? Element{} : controls.front());
+    auto controls = m_elements.Find({L"", L"ControlCenterButton",
+                                     surfaceTray.Id() ? surfaceTray.Id() : m_frame.Id()});
+    m_surface.Anchor(controls.empty() ? Element{} : controls.front(), hostWindow);
     return S_OK;
 }
 
@@ -265,6 +314,8 @@ HRESULT DockGroup::Restore() {
     if (SUCCEEDED(result)) {
         m_weatherResult = S_OK;
         m_initialized = false;
+        m_embeddedSurface = false;
+        m_surfaceHost = {};
     }
     return result;
 }
