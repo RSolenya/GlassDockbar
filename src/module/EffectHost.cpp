@@ -1,4 +1,5 @@
 #include "EffectHost.h"
+#include "taskbar/DockSurface.h"
 #include "taskbar/TaskbarInstance.h"
 #include "shell/QuickSettings.h"
 #include "shell/NotificationCenter.h"
@@ -46,6 +47,7 @@ HRESULT EffectHost::Restore() {
     return result;
 }
 HRESULT EffectHost::Apply(const Settings& settings, std::uint32_t flags, HRESULT result) {
+    DockSurface::SetCrystalMode((flags & DockCrystalGlass) != 0);
     if (SUCCEEDED(result))
         result = m_state->taskbar.Apply(settings, (flags & DockEffect) != 0);
     if (flags & (DockEffect | ShellGlass)) {
