@@ -11,6 +11,8 @@ HRESULT CanvasFor(HWND window, RECT& bounds) {
     if (!GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor))
         return HRESULT_FROM_WIN32(GetLastError());
     bounds = monitor.rcMonitor;
+    if (bounds.bottom - bounds.top > 4)
+        bounds.bottom -= 2;
     return S_OK;
 }
 
