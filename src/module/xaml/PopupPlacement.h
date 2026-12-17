@@ -14,6 +14,7 @@ public:
     ~PopupPlacement() {
         Restore();
     }
+    void SetBottomReserve(double dip);
     HRESULT Apply(const XamlHost& host, const Element& panel, ElementBounds bounds, bool center = false);
     HRESULT Restore();
 
@@ -27,6 +28,7 @@ private:
     HWND m_window = nullptr;
     HMONITOR m_monitor = nullptr;
     RECT m_native{};
+    double m_bottomReserve = 0;
     int m_bottom = 0;
     int m_right = 0;
     int m_left = 0, m_width = 0;
