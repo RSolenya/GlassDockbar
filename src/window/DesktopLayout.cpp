@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <shellapi.h>
 #include <string>
 #include <thread>
 #include <vector>
@@ -16,6 +17,12 @@ constexpr UINT UpdateMessage = WM_APP + 0x245;
 constexpr wchar_t WindowClass[] = L"GlassDockbar.DesktopLayout";
 thread_local HWND eventWindow = nullptr;
 thread_local bool eventPending = false;
+
+bool IsTaskbarAutoHide() {
+    APPBARDATA data{};
+    data.cbSize = sizeof(data);
+    return (SHAppBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0;
+}
 
 bool IsTaskbar(HWND window) {
     wchar_t name[64]{};
@@ -104,6 +111,7 @@ struct DesktopLayout::State {
     }
 
     HRESULT Update() {
+        const bool autoHide = IsTaskbarAutoHide();
         struct Enumeration {
             std::vector<HWND> windows;
             bool failed = false;
@@ -152,7 +160,9 @@ struct DesktopLayout::State {
             state.bounds = info.rcMonitor;
             state.handle = handle;
             state.dock = dock;
-            RECT target = MaximizeArea(info.rcMonitor, state.original, rect, options, GetDpiForWindow(dock));
+            RECT target = autoHide
+                              ? state.original
+                              : MaximizeArea(info.rcMonitor, state.original, rect, options, GetDpiForWindow(dock));
             if (!EqualRect(&target, &info.rcWork)) {
                 HRESULT hr = SetWorkArea(target);
                 if (FAILED(hr))
@@ -164,9 +174,11 @@ struct DesktopLayout::State {
         for (auto& state : monitors) {
             if (!IsWindow(state.dock))
                 continue;
-            for (HWND candidate : found.windows) {
-                if (MonitorFromWindow(candidate, MONITOR_DEFAULTTONULL) == state.handle)
-                    maximized.Apply(candidate, state.applied);
+            if (!autoHide) {
+                for (HWND candidate : found.windows) {
+                    if (MonitorFromWindow(candidate, MONITOR_DEFAULTTONULL) == state.handle)
+                        maximized.Apply(candidate, state.applied);
+                }
             }
             HRESULT hr =
                 state.layer.Apply(state.dock, ResolveDockLayer(foreground, state.handle, options.mode));
