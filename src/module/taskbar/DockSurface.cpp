@@ -145,6 +145,7 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
     if (SUCCEEDED(hr) && targetHost && !m_materialFailed) {
         material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
                                                     bounds.width, bounds.height, radius};
+        placement.matchDisplayRate = true;
         material::GlassStyle style;
         ElementBounds trayBounds;
         if (SUCCEEDED(tray.Bounds(trayBounds)) && trayBounds.width > 0) {
