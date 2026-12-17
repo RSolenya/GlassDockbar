@@ -26,6 +26,7 @@ private:
     MaterialSurface m_material;
     window::PopupAnchor m_anchor;
     std::function<void()> m_invalidate;
+    HWND m_spanHost = nullptr;
     double m_height = -1;
     double m_width = -1;
     double m_radius = -1;
