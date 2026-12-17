@@ -68,6 +68,9 @@ constexpr SettingSpec fields[]{
         Setting::AdaptiveContent, L"内容自适应", FieldKind::Toggle, 0, 1, true, false, 1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.desktop.mode); }>(
         Setting::Maximize, L"最大化行为", FieldKind::Choice, 0, 2, true, false, 1),
+    Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.notificationAboveTaskbar); }>(
+        Setting::NotificationAboveTaskbar, L"通知与日历避开任务栏", FieldKind::Toggle, 0, 1, true, false,
+        1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.corners[SurfaceCorner::Tray]); }>(
         Setting::TrayCorner, L"托盘", FieldKind::Number, 0, 48, true, false, 1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.corners[SurfaceCorner::Start]); }>(
