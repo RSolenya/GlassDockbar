@@ -28,6 +28,7 @@ enum class Setting {
     MenuEnabled,
     AdaptiveContent,
     Maximize,
+    NotificationAboveTaskbar,
     TrayCorner,
     StartCorner,
     QuickCorner,
