@@ -66,6 +66,8 @@ constexpr SettingSpec fields[]{
         Setting::MenuEnabled, L"右键菜单", FieldKind::Toggle, 0, 1, true, false, 1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.dock.adaptiveContent); }>(
         Setting::AdaptiveContent, L"内容自适应", FieldKind::Toggle, 0, 1, true, false, 1),
+    Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.dockCrystalGlass); }>(
+        Setting::DockCrystalGlass, L"任务栏通透与阴影", FieldKind::Toggle, 0, 1, true, false, 1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.desktop.mode); }>(
         Setting::Maximize, L"最大化行为", FieldKind::Choice, 0, 2, true, false, 1),
     Field<[](auto& s, GlassComponent) -> decltype(auto) { return (s.notificationAboveTaskbar); }>(
