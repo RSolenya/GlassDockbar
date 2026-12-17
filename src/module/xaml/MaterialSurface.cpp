@@ -137,7 +137,7 @@ MaterialSurface::~MaterialSurface() {
 HRESULT MaterialSurface::Apply(IInspectable* target, const material::win32::SurfacePlacement& placement,
                                const material::GlassStyle& style, std::optional<PositionSource> position) {
     auto current = placement;
-    current.matchDisplayRate = position.has_value();
+    current.matchDisplayRate = current.matchDisplayRate || position.has_value();
     if (position) {
         xaml::Point point{};
         HRESULT hr = PositionOf(position->element, point);
