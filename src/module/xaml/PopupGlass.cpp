@@ -39,13 +39,41 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
         hr = m_grid.Bounds(bounds);
     if (FAILED(hr))
         return hr == ElementExpired ? S_OK : hr;
-    if (!host || !IsWindowVisible(host) || bounds.width <= 0 || bounds.height <= 0) {
+    if (!host || !IsWindow(host) || bounds.width <= 0 || bounds.height <= 0) {
         m_failed = false;
         hr = m_material.Restore();
         m_liquid = false;
         return FAILED(hr) && hr != ElementExpired
                    ? hr
                    : m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
+    }
+    if (!IsWindowVisible(host)) {
+        m_failed = false;
+        if (m_surface.Object()) {
+            POINT origin{};
+            if (island && island != host)
+                MapWindowPoints(island, host, &origin, 1);
+            double scale = GetDpiForWindow(host) / 96.0;
+            if (scale > 0) {
+                material::win32::SurfacePlacement placement{
+                    host,
+                    bounds.x + origin.x / scale,
+                    bounds.y + origin.y / scale,
+                    bounds.width,
+                    bounds.height,
+                    std::min({radius, bounds.width / 2, bounds.height / 2})};
+                if (sample)
+                    placement.samplingArea = material::win32::SamplingArea{
+                        placement.x, placement.y, placement.width, placement.height};
+                ComPtr<IInspectable> source;
+                if (SUCCEEDED(m_grid.Resolve(IID_PPV_ARGS(source.GetAddressOf()))))
+                    m_material.Apply(
+                        m_surface.Object(), placement, style,
+                        MaterialSurface::PositionSource{source.Get(), origin.x / scale, origin.y / scale});
+            }
+        }
+        m_liquid = false;
+        return m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
     }
     if (m_failed)
         return S_OK;
