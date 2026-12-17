@@ -22,8 +22,9 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
             return hr;
         m_observing = true;
     }
-    HRESULT hr =
-        m_liquid ? S_OK : m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
+    HRESULT hr = m_properties.Ensure(
+        m_grid, L"Grid.Background",
+        m_failed ? GlassTintMarkup(style) : L"<SolidColorBrush Color=\"Transparent\"/>", true);
     if (SUCCEEDED(hr))
         hr = m_properties.Ensure(m_grid, L"Grid.BorderBrush", L"Transparent");
     if (SUCCEEDED(hr))
@@ -45,7 +46,8 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
         m_liquid = false;
         return FAILED(hr) && hr != ElementExpired
                    ? hr
-                   : m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
+                   : m_properties.Ensure(m_grid, L"Grid.Background",
+                                         L"<SolidColorBrush Color=\"Transparent\"/>", true);
     }
     if (!IsWindowVisible(host)) {
         m_failed = false;
@@ -73,7 +75,8 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
             }
         }
         m_liquid = false;
-        return m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
+        return m_properties.Ensure(m_grid, L"Grid.Background",
+                                   L"<SolidColorBrush Color=\"Transparent\"/>", true);
     }
     if (m_failed)
         return S_OK;
@@ -112,12 +115,11 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
         m_failed = true;
         m_liquid = false;
         m_material.Restore();
-        return S_OK;
+        return m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
     }
     m_liquid = hr == S_OK;
-    return m_properties.Ensure(
-        m_grid, L"Grid.Background",
-        hr == S_OK ? L"<SolidColorBrush Color=\"Transparent\"/>" : GlassTintMarkup(style), true);
+    return m_properties.Ensure(m_grid, L"Grid.Background", L"<SolidColorBrush Color=\"Transparent\"/>",
+                               true);
 }
 
 HRESULT PopupGlass::Restore() {
