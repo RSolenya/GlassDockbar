@@ -229,7 +229,8 @@ int Run(int argc, wchar_t** argv) {
     request.glass = settings.glass;
     request.corners = settings.corners;
     request.flags = (settings.shellGlass ? ShellGlass : 0) | (settings.dockEnabled ? DockEffect : 0) |
-                    (settings.notificationAboveTaskbar ? NotificationAboveTaskbar : 0);
+                    (settings.notificationAboveTaskbar ? NotificationAboveTaskbar : 0) |
+                    (settings.dockCrystalGlass ? DockCrystalGlass : 0);
     ShellMonitor shell;
     HRESULT shellResult =
         dockEnabled || settings.shellGlass ? shell.Start(directory / DockModuleName, request) : S_OK;
