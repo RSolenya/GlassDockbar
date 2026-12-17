@@ -20,6 +20,8 @@ namespace glass::material::win32 {
 using namespace d3d11;
 namespace {
 thread_local HANDLE sceneChanged = nullptr;
+thread_local HANDLE trackedWake = nullptr;
+thread_local HWND trackedWindow = nullptr;
 
 std::uint64_t Micros() {
     return std::chrono::duration_cast<std::chrono::microseconds>(
@@ -84,6 +86,10 @@ RECT SamplingBounds(const GlassSurface& surface, const GlassStyle& style) {
 
 void CALLBACK WindowChanged(HWINEVENTHOOK, DWORD event, HWND window, LONG object, LONG child, DWORD,
                             DWORD) noexcept {
+    if (trackedWake && window && window == trackedWindow && object == OBJID_WINDOW && child == CHILDID_SELF &&
+        (event == EVENT_OBJECT_LOCATIONCHANGE || event == EVENT_OBJECT_SHOW || event == EVENT_OBJECT_HIDE)) {
+        SetEvent(trackedWake);
+    }
     if (sceneChanged && ChangesScene(event, window, object, child)) {
         SetEvent(sceneChanged);
     }
@@ -148,12 +154,24 @@ struct LiveSurface::State {
         RECT actual{};
         if (!request.dpi || !IsWindowVisible(window) || IsIconic(window) || !GetWindowRect(window, &actual))
             return false;
-        // Translation can follow immediately; resize geometry stays in one snapshot.
-        if (actual.right - actual.left == request.bounds.right - request.bounds.left &&
-            actual.bottom - actual.top == request.bounds.bottom - request.bounds.top &&
-            GetDpiForWindow(window) == request.dpi) {
-            request.origin.x += actual.left - request.bounds.left;
-            request.origin.y += actual.top - request.bounds.top;
+        if (actual.right - actual.left <= 8 || actual.bottom - actual.top <= 8)
+            return false;
+        MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
+        RECT visibleArea{};
+        if (GetMonitorInfoW(MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST), &monitor) &&
+            !IntersectRect(&visibleArea, &actual, &monitor.rcMonitor))
+            return false;
+        // Follow live window origin even when height changes (such as taskbar auto-hide collapse/expand).
+        if (GetDpiForWindow(window) == request.dpi) {
+            if (actual.right - actual.left == request.bounds.right - request.bounds.left &&
+                actual.bottom - actual.top == request.bounds.bottom - request.bounds.top) {
+                request.origin.x += actual.left - request.bounds.left;
+                request.origin.y += actual.top - request.bounds.top;
+            } else {
+                POINT liveOrigin{};
+                if (ClientToScreen(window, &liveOrigin))
+                    request.origin = liveOrigin;
+            }
         }
         return true;
     }
@@ -211,6 +229,8 @@ struct LiveSurface::State {
             return;
         }
         sceneChanged = scene.Get();
+        trackedWake = wake.Get();
+        trackedWindow = nullptr;
         observesScene = !backdrop.IsRemote();
         HWINEVENTHOOK objects = backdrop.IsRemote()
                                     ? nullptr
@@ -228,6 +248,8 @@ struct LiveSurface::State {
                 if (foreground)
                     UnhookWinEvent(foreground);
                 sceneChanged = nullptr;
+                trackedWake = nullptr;
+                trackedWindow = nullptr;
             }
         } hooks{objects, foreground};
         if (!backdrop.IsRemote() && (!objects || !foreground)) {
@@ -251,6 +273,7 @@ struct LiveSurface::State {
             ++updates;
             Request request;
             bool visible = Read(request);
+            trackedWindow = request.placement.window;
             if (visible)
                 visible = !Covered(request, sceneDirty);
             auto& current = request.placement;
