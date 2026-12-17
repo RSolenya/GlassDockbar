@@ -6,7 +6,7 @@
 namespace glass::gui {
 inline constexpr int SidebarWidth = 176, Margin = 32, LabelOffset = 4000, HintOffset = 5000,
                      SliderOffset = 3000;
-inline constexpr int BehaviorTop = 476, StartupTop = 662, CornersTop = StartupTop + 116, AppearanceTop = 338;
+inline constexpr int BehaviorTop = 476, StartupTop = 720, CornersTop = StartupTop + 116, AppearanceTop = 338;
 inline constexpr int AppearanceHeight = 688;
 inline constexpr int MaterialFields[]{IDC_BLUR_RADIUS, IDC_REFRACTION, IDC_EDGE_WIDTH, IDC_DISPERSION,
                                       IDC_LIGHTING,    IDC_AUTO_COLOR, IDC_MASK_COLOR, IDC_MASK_OPACITY};
