@@ -20,7 +20,9 @@ enum class Command : std::uint32_t { Enable = 1, Disable, Status, Dump, Observe 
 inline constexpr std::uint32_t ShellGlass = 1;
 inline constexpr std::uint32_t DockEffect = 2;
 inline constexpr std::uint32_t NotificationAboveTaskbar = 4;
-inline constexpr std::uint32_t EffectFlags = ShellGlass | DockEffect | NotificationAboveTaskbar;;
+inline constexpr std::uint32_t DockCrystalGlass = 8;
+inline constexpr std::uint32_t EffectFlags =
+    ShellGlass | DockEffect | NotificationAboveTaskbar | DockCrystalGlass;
 
 struct Request {
     std::uint32_t magic = ProtocolMagic;
