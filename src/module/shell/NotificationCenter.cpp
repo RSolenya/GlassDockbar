@@ -57,10 +57,12 @@ HRESULT NotificationCenter::Attach(const Element& page) {
     return m_size.Attach(page, m_invalidate);
 }
 
-HRESULT NotificationCenter::Apply(const Settings&, bool glass) {
+HRESULT NotificationCenter::Apply(const Settings& settings, bool glass, bool avoidTaskbar, bool dockEnabled) {
     HRESULT result = m_properties.RestoreRetired();
     if (FAILED(result))
         return result;
+    m_placement.SetBottomReserve(
+        avoidTaskbar ? (dockEnabled ? settings.height + settings.bottomDistance : 48.0) : 0.0);
     auto pages = m_elements.Find({L"ActionCenter.NotificationCenterPage", L""});
     if (pages.empty())
         return Restore();
