@@ -93,6 +93,11 @@ struct DockSurface::Shadow {
             return false;
         window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
                                  ShadowClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, module, nullptr);
+        if (window) {
+            constexpr DWORD ExcludeFromCapture = 0x00000011;
+            SetWindowDisplayAffinity(window, ExcludeFromCapture);
+        }
+        return window != nullptr;
         return window != nullptr;
     }
 
@@ -378,9 +383,13 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
         material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
                                                     bounds.width, bounds.height, radius};
         placement.matchDisplayRate = true;
-        material::GlassStyle style =
-            crystal ? material::PopupStyle(GlassComponent::Dock) : material::GlassStyle{};
-        if (!crystal) {
+       material::GlassStyle style;
+        if (crystal) {
+            style.blurRadius = 0.0f;
+            style.regionBlurRadius = 0.0f;
+            style.refractionHeight = std::clamp(bounds.height * 0.30f, 1.0f, 14.0f);
+            style.refractionAmount = -24.0f;
+        } else {
             ElementBounds trayBounds;
             if (SUCCEEDED(tray.Bounds(trayBounds)) && trayBounds.width > 0) {
                 float start = std::clamp(static_cast<float>(trayBounds.x - bounds.x), 0.0f, bounds.width);
