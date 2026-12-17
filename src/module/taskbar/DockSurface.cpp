@@ -5,22 +5,11 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
-#include <commctrl.h>
-#include <cstdint>
 
 namespace glass {
 namespace {
 
 std::atomic<bool> crystalMode{true};
-constexpr wchar_t ShadowClass[] = L"GlassDockbar.DockShadow";
-
-LRESULT CALLBACK ShadowWindowProc(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
-    if (message == WM_NCHITTEST)
-        return HTTRANSPARENT;
-    if (message == WM_MOUSEACTIVATE)
-        return MA_NOACTIVATE;
-    return DefWindowProcW(window, message, wParam, lParam);
-}
 
 HWND TaskbarWindow() {
     struct Result {
@@ -45,221 +34,7 @@ HWND TaskbarWindow() {
 
 } // namespace
 
-struct DockSurface::Shadow {
-    HWND window = nullptr;
-    HWND host = nullptr;
-    int pillX = 0;
-    int pillY = 0;
-    int pillW = 0;
-    int pillH = 0;
-    int pad = 0;
-    int offsetY = 0;
-    int winW = 0;
-    int winH = 0;
-    double radiusPx = -1.0;
-    bool hasBitmap = false;
-
-    ~Shadow() {
-        Reset();
-    }
-
-    static LRESULT CALLBACK HostProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam,
-                                     UINT_PTR subclass, DWORD_PTR data) {
-        auto* self = reinterpret_cast<Shadow*>(data);
-        LRESULT result = DefSubclassProc(hWnd, message, wParam, lParam);
-        if (message == WM_NCDESTROY) {
-            RemoveWindowSubclass(hWnd, HostProc, subclass);
-            self->host = nullptr;
-            if (self->window)
-                ShowWindow(self->window, SW_HIDE);
-        } else if (message == WM_WINDOWPOSCHANGED || message == WM_SHOWWINDOW || message == WM_SIZE) {
-            self->Sync();
-        }
-        return result;
-    }
-
-    bool EnsureWindow() {
-        if (window && IsWindow(window))
-            return true;
-        HMODULE module = nullptr;
-        GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
-                               GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-                           reinterpret_cast<LPCWSTR>(&ShadowWindowProc), &module);
-        WNDCLASSW type{};
-        type.lpfnWndProc = ShadowWindowProc;
-        type.hInstance = module;
-        type.lpszClassName = ShadowClass;
-        if (!RegisterClassW(&type) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
-            return false;
-        window = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
-                                 ShadowClass, L"", WS_POPUP, 0, 0, 0, 0, nullptr, nullptr, module, nullptr);
-        if (window) {
-            constexpr DWORD ExcludeFromCapture = 0x00000011;
-            SetWindowDisplayAffinity(window, ExcludeFromCapture);
-        }
-        return window != nullptr;
-    }
-
-    bool RenderBitmap(double scale) {
-        if (!window || winW <= 0 || winH <= 0 || pillW <= 0 || pillH <= 0)
-            return false;
-        BITMAPINFO bmi{};
-        bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
-        bmi.bmiHeader.biWidth = winW;
-        bmi.bmiHeader.biHeight = -winH;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB;
-        void* bits = nullptr;
-        HBITMAP bitmap = CreateDIBSection(nullptr, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0);
-        if (!bitmap || !bits) {
-            if (bitmap)
-                DeleteObject(bitmap);
-            return false;
-        }
-        auto* pixels = static_cast<std::uint32_t*>(bits);
-        const double hx = pillW * 0.5;
-        const double hy = pillH * 0.5;
-        const double cx = pad + hx;
-        const double cy = pad + hy;
-        const double r = std::clamp(radiusPx, 0.0, std::min(hx, hy));
-        const double contactSigma = std::max(1.2, 2.2 * scale);
-        const double blurSigma = std::max(3.0, 6.5 * scale);
-        const double contactDenom = 2.0 * contactSigma * contactSigma;
-        const double blurDenom = 2.0 * blurSigma * blurSigma;
-        const double maxDist = std::max(1.0, static_cast<double>(pad - 1));
-        for (int py = 0; py < winH; ++py) {
-            const double y = py + 0.5;
-            const double ady = std::abs(y - cy) - (hy - r);
-            const double sdy = std::abs(y - (cy + offsetY)) - (hy - r);
-            std::uint32_t* row = pixels + static_cast<std::size_t>(py) * static_cast<std::size_t>(winW);
-            for (int px = 0; px < winW; ++px) {
-                const double x = px + 0.5;
-                const double adx = std::abs(x - cx) - (hx - r);
-                const double dPill =
-                    std::hypot(std::max(adx, 0.0), std::max(ady, 0.0)) + std::min(std::max(adx, ady), 0.0) - r;
-                if (dPill <= -0.5) {
-                    row[px] = 0;
-                    continue;
-                }
-                const double outerMask = std::clamp((dPill + 0.5) / 1.5, 0.0, 1.0);
-                const double dp = std::max(dPill, 0.0);
-                const double sdx = adx;
-                const double dShadow =
-                    std::hypot(std::max(sdx, 0.0), std::max(sdy, 0.0)) + std::min(std::max(sdx, sdy), 0.0) - r;
-                const double ds = std::max(dShadow, 0.0);
-                const double contact = 0.08 * std::exp(-(dp * dp) / contactDenom);
-                const double ambient = 0.15 * std::exp(-(ds * ds) / blurDenom);
-                const double t = std::clamp(1.0 - dp / maxDist, 0.0, 1.0);
-                const double edgeFade = t * t * (3.0 - 2.0 * t);
-                const double alpha = std::clamp((contact + ambient) * outerMask * edgeFade, 0.0, 1.0);
-                const auto a = static_cast<std::uint32_t>(std::lround(alpha * 255.0));
-                row[px] = a << 24;
-            }
-        }
-        HDC memDc = CreateCompatibleDC(nullptr);
-        if (!memDc) {
-            DeleteObject(bitmap);
-            return false;
-        }
-        HGDIOBJ old = SelectObject(memDc, bitmap);
-        SIZE size{winW, winH};
-        POINT src{0, 0};
-        BLENDFUNCTION blend{AC_SRC_OVER, 0, 255, AC_SRC_ALPHA};
-        BOOL ok = UpdateLayeredWindow(window, nullptr, nullptr, &size, memDc, &src, 0, &blend, ULW_ALPHA);
-        SelectObject(memDc, old);
-        DeleteDC(memDc);
-        DeleteObject(bitmap);
-        hasBitmap = ok != FALSE;
-        return hasBitmap;
-    }
-
-    void Update(HWND targetHost, int x, int y, int w, int h, double radius, double scale) {
-        if (!targetHost || !IsWindow(targetHost) || w <= 0 || h <= 0 || scale <= 0) {
-            if (window)
-                ShowWindow(window, SW_HIDE);
-            return;
-        }
-        if (!EnsureWindow())
-            return;
-        if (host != targetHost) {
-            if (host)
-                RemoveWindowSubclass(host, HostProc, reinterpret_cast<UINT_PTR>(this));
-            host = targetHost;
-            if (!SetWindowSubclass(host, HostProc, reinterpret_cast<UINT_PTR>(this),
-                                   reinterpret_cast<DWORD_PTR>(this)))
-                host = nullptr;
-        }
-        if (!host)
-            return;
-        const int newPad = std::max(8, static_cast<int>(std::lround(18.0 * scale)));
-        const int newOffsetY = static_cast<int>(std::lround(3.5 * scale));
-        const double newRadiusPx = radius * scale;
-        const bool rebuild = !hasBitmap || pillW != w || pillH != h || pad != newPad ||
-                             offsetY != newOffsetY || std::abs(radiusPx - newRadiusPx) > 0.25;
-        pillX = x;
-        pillY = y;
-        pillW = w;
-        pillH = h;
-        pad = newPad;
-        offsetY = newOffsetY;
-        radiusPx = newRadiusPx;
-        winW = pillW + 2 * pad;
-        winH = pillH + 2 * pad;
-        if (rebuild && !RenderBitmap(scale))
-            return;
-        Sync();
-    }
-
-    void Sync() {
-        if (!window || !host || !hasBitmap || !IsWindow(host))
-            return;
-        RECT rect{};
-        MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
-        if (!IsWindowVisible(host) || !GetWindowRect(host, &rect) ||
-            !GetMonitorInfoW(MonitorFromWindow(host, MONITOR_DEFAULTTONEAREST), &monitor) ||
-            rect.bottom - rect.top <= 8 || rect.top >= monitor.rcMonitor.bottom - 2) {
-            if (IsWindowVisible(window))
-                ShowWindow(window, SW_HIDE);
-            return;
-        }
-        POINT origin{};
-        if (!ClientToScreen(host, &origin))
-            return;
-        const int winX = static_cast<int>(origin.x) + pillX - pad;
-        const int winY = static_cast<int>(origin.y) + pillY - pad;
-        const bool hostTopmost = (GetWindowLongPtrW(host, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        const bool shadowTopmost = (GetWindowLongPtrW(window, GWL_EXSTYLE) & WS_EX_TOPMOST) != 0;
-        if (hostTopmost != shadowTopmost) {
-            SetWindowPos(window, hostTopmost ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0,
-                         SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
-        }
-        RECT current{};
-        GetWindowRect(window, &current);
-        const bool posSame = current.left == winX && current.top == winY &&
-                             current.right - current.left == winW && current.bottom - current.top == winH;
-        const bool zSame = GetWindow(host, GW_HWNDNEXT) == window;
-        if (posSame && zSame && IsWindowVisible(window))
-            return;
-        SetWindowPos(window, host, winX, winY, 0, 0,
-                     SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_SHOWWINDOW);
-    }
-
-    void Reset() {
-        if (host) {
-            RemoveWindowSubclass(host, HostProc, reinterpret_cast<UINT_PTR>(this));
-            host = nullptr;
-        }
-        if (window) {
-            ShowWindow(window, SW_HIDE);
-            DestroyWindow(window);
-            window = nullptr;
-        }
-        hasBitmap = false;
-        pillW = pillH = winW = winH = 0;
-        radiusPx = -1.0;
-    }
-};
+struct DockSurface::Shadow {};
 
 void DockSurface::SetCrystalMode(bool enabled) {
     crystalMode.store(enabled, std::memory_order_relaxed);
@@ -341,6 +116,34 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
     if (SUCCEEDED(hr) && m_separator.Object()) {
         hr = m_separator.Ensure();
     }
+    const bool crystal = crystalMode.load(std::memory_order_relaxed);
+    if (SUCCEEDED(hr) && static_cast<bool>(m_shadow) != crystal) {
+        ComPtr<xaml::IDependencyObject> surface;
+        hr = m_surface.Object()->QueryInterface(xaml::DependencyObjectId,
+                                                reinterpret_cast<void**>(surface.GetAddressOf()));
+        PropertyValue brush, thickness;
+        if (SUCCEEDED(hr)) {
+            hr = ParseSetter(L"Border.BorderBrush",
+                             crystal ? L"<SolidColorBrush Color=\"#26000000\"/>"
+                                     : L"<SolidColorBrush Color=\"#00000000\"/>",
+                             true, brush);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = ParseSetter(L"Border.BorderThickness", crystal ? L"1" : L"0", false, thickness);
+        }
+        if (SUCCEEDED(hr)) {
+            hr = surface->SetValue(brush.property.Get(), brush.value.Get());
+        }
+        if (SUCCEEDED(hr)) {
+            hr = surface->SetValue(thickness.property.Get(), thickness.value.Get());
+        }
+        if (SUCCEEDED(hr)) {
+            if (crystal)
+                m_shadow = std::make_unique<Shadow>();
+            else
+                m_shadow.reset();
+        }
+    }
     ComPtr<xaml::IFrameworkElement> element;
     if (SUCCEEDED(hr)) {
         hr = m_surface.Object()->QueryInterface(xaml::FrameworkElementId,
@@ -361,22 +164,6 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
         hr = transform->TransformBounds({0, 0, static_cast<float>(width), static_cast<float>(height)},
                                         &bounds);
     }
-    const bool crystal = crystalMode.load(std::memory_order_relaxed);
-    if (SUCCEEDED(hr) && targetHost) {
-        if (crystal) {
-            if (!m_shadow)
-                m_shadow = std::make_unique<Shadow>();
-            double scale = GetDpiForWindow(targetHost) / 96.0;
-            if (scale > 0) {
-                m_shadow->Update(targetHost, static_cast<int>(std::lround(bounds.x * scale)),
-                                 static_cast<int>(std::lround(bounds.y * scale)),
-                                 static_cast<int>(std::lround(bounds.width * scale)),
-                                 static_cast<int>(std::lround(bounds.height * scale)), radius, scale);
-            }
-        } else if (m_shadow) {
-            m_shadow->Reset();
-        }
-    }
     bool liquid = false;
     if (SUCCEEDED(hr) && targetHost && !m_materialFailed) {
         material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
@@ -388,6 +175,7 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
             style.regionBlurRadius = 0.0f;
             style.refractionHeight = std::clamp(bounds.height * 0.30f, 1.0f, 14.0f);
             style.refractionAmount = -24.0f;
+            style.innerShadow = 0.26f;
         } else {
             ElementBounds trayBounds;
             if (SUCCEEDED(tray.Bounds(trayBounds)) && trayBounds.width > 0) {
@@ -437,7 +225,7 @@ void DockSurface::Anchor(const Element& button, HWND host) {
     xaml::Point top{};
     if (SUCCEEDED(m_surface.Object()->TransformToVisual(nullptr, transform.GetAddressOf())) &&
         SUCCEEDED(transform->TransformPoint({0, 0}, &top))) {
-    double scale = GetDpiForWindow(targetHost) / 96.0;
+        double scale = GetDpiForWindow(targetHost) / 96.0;
         if (FAILED(button.Bounds(bounds)) || bounds.width <= 0) {
             RECT client{};
             GetClientRect(targetHost, &client);
@@ -452,8 +240,7 @@ void DockSurface::Anchor(const Element& button, HWND host) {
 
 HRESULT DockSurface::Restore() {
     m_anchor.Reset();
-    if (m_shadow)
-        m_shadow->Reset();
+    m_shadow.reset();
     m_size.Reset();
     HRESULT hr = m_material.Restore();
     HRESULT separator = m_separator.Reset();
