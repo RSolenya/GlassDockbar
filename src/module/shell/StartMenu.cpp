@@ -75,6 +75,7 @@ HRESULT StartMenu::Apply(const Settings&, bool glass) {
     }
     auto style = material::ShellStyle(GlassComponent::Start);
     double radius = material::CornerRadius(SurfaceCorner::Start);
+    auto radiusText = std::to_wstring(radius);
     auto styleBorders = [&](ElementId rootId) -> HRESULT {
         for (auto name : {L"AcrylicBorder", L"AcrylicOverlay"}) {
             for (const auto& border : m_elements.Find({L"Windows.UI.Xaml.Controls.Border", name, rootId})) {
@@ -82,13 +83,24 @@ HRESULT StartMenu::Apply(const Settings&, bool glass) {
                 if (SUCCEEDED(borderHr))
                     borderHr = m_properties.Ensure(border, L"Border.BorderBrush", L"Transparent");
                 if (SUCCEEDED(borderHr))
-                    borderHr = m_properties.Ensure(border, L"Border.CornerRadius", std::to_wstring(radius));
+                    borderHr = m_properties.Ensure(border, L"Border.BorderThickness", L"0");
+                if (SUCCEEDED(borderHr))
+                    borderHr = m_properties.Ensure(border, L"Border.CornerRadius", radiusText);
                 if (FAILED(borderHr))
                     return borderHr;
             }
         }
         return S_OK;
     };
+    for (auto name : {L"StartDropShadow", L"RootGridDropShadow", L"DropShadow", L"RightCompanionDropShadow",
+                      L"LeftCompanionDropShadow", L"CompanionDropShadow"}) {
+        for (const auto& shadow :
+             m_elements.Find({L"Windows.UI.Xaml.Controls.Border", name, frames.front().Id()})) {
+            hr = m_properties.Ensure(shadow, L"Border.CornerRadius", radiusText);
+            if (FAILED(hr))
+                return hr;
+        }
+    }
     hr = m_surface->Apply(m_host.window, m_host.island, radius, bounds, style);
     if (FAILED(hr))
         return hr;
