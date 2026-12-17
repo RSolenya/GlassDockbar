@@ -49,16 +49,20 @@ HRESULT EffectHost::Apply(const Settings& settings, std::uint32_t flags, HRESULT
     if (SUCCEEDED(result))
         result = m_state->taskbar.Apply(settings, (flags & DockEffect) != 0);
     if (flags & (DockEffect | ShellGlass)) {
-        std::apply(
-            [&](auto&... panel) {
-                auto apply = [&](auto& target) {
-                    HRESULT hr = target.Apply(settings, (flags & ShellGlass) != 0);
-                    if (FAILED(hr))
-                        result = hr;
-                };
-                (apply(panel), ...);
-            },
-            m_state->Panels());
+        const bool shell = (flags & ShellGlass) != 0;
+        const bool dock = (flags & DockEffect) != 0;
+        const bool avoidTaskbar = (flags & NotificationAboveTaskbar) != 0;
+        HRESULT hr = m_state->notification.Apply(settings, shell, avoidTaskbar, dock);
+        if (FAILED(hr))
+            result = hr;
+        auto applyOther = [&](auto& target) {
+            HRESULT panelHr = target.Apply(settings, shell);
+            if (FAILED(panelHr))
+                result = panelHr;
+        };
+        applyOther(m_state->quick);
+        applyOther(m_state->start);
+        applyOther(m_state->search);
     }
     return result;
 }
