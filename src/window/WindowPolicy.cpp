@@ -106,9 +106,8 @@ HRESULT WindowLayer::Apply(HWND window, const LayerTarget& target) {
                        MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) &&
                    !Above(window, foreground);
     if (m_window == window && m_target == target &&
-        (target.placement == LayerPlacement::None ||
-         (target.placement == LayerPlacement::Behind && !Above(window, target.window)) ||
-         (target.placement == LayerPlacement::Topmost && topmost && !covered)))
+        (target.placement != LayerPlacement::Behind || !Above(window, target.window)) &&
+        (target.placement != LayerPlacement::Topmost || (topmost && !covered)))
         return S_FALSE;
     constexpr UINT flags = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER | SWP_ASYNCWINDOWPOS;
     if (target.placement == LayerPlacement::Behind) {
