@@ -75,6 +75,8 @@ HRESULT TaskbarPosition::Apply(double bottomDistance, double height) {
             if (bounds.bottom - bounds.top <= 8 ||
                 (MonitorBounds(handle, monitor) && bounds.top >= monitor.bottom - 2)) {
                 window->hiding = true;
+                window->lastRequestedY = static_cast<int>(bounds.top);
+                window->hasRequestedY = true;
             }
             window->nativeRegion = CreateRectRgn(0, 0, 0, 0);
             if (!window->nativeRegion)
@@ -219,6 +221,7 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
         if (position.flags & SWP_HIDEWINDOW) {
             state.sliding = false;
             state.hiding = true;
+            state.hasRequestedY = false;
             return result;
         }
         RECT rect{}, monitor{};
@@ -235,19 +238,47 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
             if (height <= 8 || requestedHeight <= 8) {
                 state.sliding = false;
                 state.hiding = true;
+                state.lastRequestedY = monitorBottom;
+                state.hasRequestedY = true;
                 return result;
             }
             if (!(requested.flags & SWP_NOMOVE)) {
-                if (requested.y >= monitorBottom - 2) {
+                int reqY = requested.y;
+                if (reqY >= monitorBottom - 2) {
                     state.sliding = false;
                     state.hiding = true;
+                    state.lastRequestedY = reqY;
+                    state.hasRequestedY = true;
                     return result;
                 }
-                if (requested.y > nativeShownTop + 2 && requested.y < monitorBottom - 2) {
+                if (state.hiding) {
+                    if (!state.hasRequestedY || reqY >= state.lastRequestedY - 2) {
+                        state.lastRequestedY = reqY;
+                        state.hasRequestedY = true;
+                        return result;
+                    }
+                    state.hiding = false;
+                    state.sliding = reqY > nativeShownTop + 2;
+                } else {
+                    bool movingDownFromShown =
+                        !state.sliding && std::abs(reqY - liftedTop) > 2 &&
+                        std::abs(reqY - nativeShownTop) > 2 && reqY > liftedTop + 2;
+                    bool reversedDownDuringSlide =
+                        state.sliding && state.hasRequestedY && reqY > state.lastRequestedY + 2;
+                    if (movingDownFromShown || reversedDownDuringSlide) {
+                        state.sliding = false;
+                        state.hiding = true;
+                        state.lastRequestedY = reqY;
+                        state.hasRequestedY = true;
+                        return result;
+                    }
+                }
+                state.lastRequestedY = reqY;
+                state.hasRequestedY = true;
+                if (reqY > nativeShownTop + 2) {
                     state.sliding = true;
-                    state.hiding = requested.y > rect.top;
                     double progress =
-                        std::clamp((monitorBottom - requested.y) / static_cast<double>(nativeH), 0.0, 1.0);
+                        std::clamp((monitorBottom - reqY) / static_cast<double>(nativeH), 0.0, 1.0);
                     int mappedTop =
                         monitorBottom - static_cast<int>(std::lround(progress * (state.height + state.offset)));
                     if (position.flags & SWP_NOMOVE)
@@ -264,12 +295,7 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
                     position.flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
                     return result;
                 }
-                if (requested.y > rect.top && rect.top <= liftedTop + 2 && requested.y < nativeShownTop - 2) {
-                    state.sliding = true;
-                    state.hiding = true;
-                    return result;
-                }
-                if (requested.y <= nativeShownTop + 2) {
+                if (reqY <= nativeShownTop + 2) {
                     state.sliding = false;
                     state.hiding = false;
                 }
