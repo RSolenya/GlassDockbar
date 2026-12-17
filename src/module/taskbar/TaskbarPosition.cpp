@@ -66,10 +66,16 @@ HRESULT TaskbarPosition::Apply(double bottomDistance, double height) {
         }
         if (!state) {
             auto window = std::make_unique<Window>(handle);
-            RECT bounds{};
+            RECT bounds{}, monitor{};
             if (!GetWindowRect(handle, &bounds))
                 return HRESULT_FROM_WIN32(GetLastError());
-            window->nativeHeight = (bounds.bottom - bounds.top) * 96.0 / GetDpiForWindow(handle);
+            UINT dpi = GetDpiForWindow(handle);
+            double measured = dpi ? (bounds.bottom - bounds.top) * 96.0 / dpi : 48.0;
+            window->nativeHeight = measured > 8.0 ? measured : 48.0;
+            if (bounds.bottom - bounds.top <= 8 ||
+                (MonitorBounds(handle, monitor) && bounds.top >= monitor.bottom - 2)) {
+                window->hiding = true;
+            }
             window->nativeRegion = CreateRectRgn(0, 0, 0, 0);
             if (!window->nativeRegion)
                 return E_OUTOFMEMORY;
@@ -95,10 +101,12 @@ HRESULT TaskbarPosition::Apply(double bottomDistance, double height) {
         int previousHeight = state->height;
         state->offset = offset;
         state->height = static_cast<int>(std::lround(height * GetDpiForWindow(handle) / 96.0));
-        if (state->hiding) {
-            RECT current{};
-            if (GetWindowRect(handle, &current) && current.bottom - current.top > 8)
+        RECT current{}, monitor{};
+        if (GetWindowRect(handle, &current) && MonitorBounds(handle, monitor)) {
+            if (current.bottom - current.top > 8 && current.top < monitor.bottom - 2) {
                 state->hiding = false;
+                state->sliding = false;
+            }
         }
         HRESULT hr = Reposition(*state, previousOffset);
         if (FAILED(hr)) {
@@ -114,7 +122,7 @@ HRESULT TaskbarPosition::Apply(double bottomDistance, double height) {
 }
 
 HRESULT TaskbarPosition::Reposition(Window& state, int previousOffset) {
-    if (!state.handle || state.restoring || state.positioning || state.hiding ||
+    if (!state.handle || state.restoring || state.positioning || state.hiding || state.sliding ||
         !IsWindowVisible(state.handle)) {
         return S_OK;
     }
@@ -122,14 +130,14 @@ HRESULT TaskbarPosition::Reposition(Window& state, int previousOffset) {
     if (!GetWindowRect(state.handle, &rect) || !MonitorBounds(state.handle, monitor)) {
         return HRESULT_FROM_WIN32(GetLastError());
     }
-    if (rect.bottom - rect.top <= 8) {
+    if (rect.bottom - rect.top <= 8 || rect.top >= monitor.bottom - 2) {
         return S_OK;
     }
     if (std::abs(rect.bottom - monitor.bottom) > 2 &&
         std::abs(rect.bottom + previousOffset - monitor.bottom) > 2) {
         return S_OK;
     }
-    int top = monitor.bottom - state.height - state.offset;
+    int top = static_cast<int>(monitor.bottom) - state.height - state.offset;
     const bool hasWidth = rect.right > rect.left;
     if (hasWidth && rect.top == top && rect.bottom - rect.top == state.height) {
         return S_OK;
@@ -143,7 +151,7 @@ HRESULT TaskbarPosition::Reposition(Window& state, int previousOffset) {
 }
 
 HRESULT TaskbarPosition::ScheduleRegion(Window& state, UINT_PTR subclass) {
-    if (state.restoring || state.changingRegion || state.regionPending || state.hiding)
+    if (state.restoring || state.changingRegion || state.regionPending || state.hiding || state.sliding)
         return S_OK;
     UINT message = RegionMessage();
     if (!message || !PostMessageW(state.handle, message, subclass, 0))
@@ -153,13 +161,13 @@ HRESULT TaskbarPosition::ScheduleRegion(Window& state, UINT_PTR subclass) {
 }
 
 HRESULT TaskbarPosition::ExpandRegion(Window& state) {
-    if (state.restoring || state.positioning || state.changingRegion || state.hiding ||
+    if (state.restoring || state.positioning || state.changingRegion || state.hiding || state.sliding ||
         !IsWindowVisible(state.handle))
         return S_OK;
     RECT bounds{}, monitor{}, clip{};
     if (!GetWindowRect(state.handle, &bounds) || !MonitorBounds(state.handle, monitor))
         return HRESULT_FROM_WIN32(GetLastError());
-    if (bounds.bottom - bounds.top <= 8)
+    if (bounds.bottom - bounds.top <= 8 || bounds.top >= monitor.bottom - 2)
         return S_OK;
     // Leave native auto-hide and intentionally empty regions alone.
     if (std::abs(bounds.bottom + state.offset - monitor.bottom) > 2)
@@ -199,6 +207,8 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
         return 0;
     }
     if (message == WM_WINDOWPOSCHANGING && !state.restoring) {
+        if (state.positioning)
+            return DefSubclassProc(window, message, wParam, lParam);
         const auto requested = *reinterpret_cast<WINDOWPOS*>(lParam);
         LRESULT result = DefSubclassProc(window, message, wParam, lParam);
         auto& position = *reinterpret_cast<WINDOWPOS*>(lParam);
@@ -207,6 +217,7 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
             return result;
         }
         if (position.flags & SWP_HIDEWINDOW) {
+            state.sliding = false;
             state.hiding = true;
             return result;
         }
@@ -216,28 +227,59 @@ LRESULT CALLBACK TaskbarPosition::WindowProc(HWND window, UINT message, WPARAM w
             int bottom = (position.flags & SWP_NOMOVE ? rect.top : position.y) + height;
             int requestedHeight = requested.flags & SWP_NOSIZE ? rect.bottom - rect.top : requested.cy;
             int requestedBottom = (requested.flags & SWP_NOMOVE ? rect.top : requested.y) + requestedHeight;
-            int liftedTop = monitor.bottom - state.height - state.offset;
+            int monitorBottom = static_cast<int>(monitor.bottom);
+            int nativeH =
+                std::max(1, static_cast<int>(std::lround(state.nativeHeight * GetDpiForWindow(window) / 96.0)));
+            int nativeShownTop = monitorBottom - nativeH;
+            int liftedTop = monitorBottom - state.height - state.offset;
             if (height <= 8 || requestedHeight <= 8) {
+                state.sliding = false;
                 state.hiding = true;
                 return result;
             }
-            if (rect.bottom - rect.top <= 8)
-                state.hiding = false;
             if (!(requested.flags & SWP_NOMOVE)) {
-                if (requested.y < rect.top)
-                    state.hiding = false;
-                else if (requested.y > rect.top &&
-                         (requestedBottom > monitor.bottom + 2 || rect.top > liftedTop + 2)) {
+                if (requested.y >= monitorBottom - 2) {
+                    state.sliding = false;
                     state.hiding = true;
                     return result;
                 }
-            }
-            if (state.hiding)
+                if (requested.y > nativeShownTop + 2 && requested.y < monitorBottom - 2) {
+                    state.sliding = true;
+                    state.hiding = requested.y > rect.top;
+                    double progress =
+                        std::clamp((monitorBottom - requested.y) / static_cast<double>(nativeH), 0.0, 1.0);
+                    int mappedTop =
+                        monitorBottom - static_cast<int>(std::lround(progress * (state.height + state.offset)));
+                    if (position.flags & SWP_NOMOVE)
+                        position.x = rect.left;
+                    if (position.flags & SWP_NOSIZE)
+                        position.cx = rect.right - rect.left;
+                    if (position.cx <= 0) {
+                        const RECT& horizontal = rect.right > rect.left ? rect : monitor;
+                        position.x = horizontal.left;
+                        position.cx = horizontal.right - horizontal.left;
+                    }
+                    position.y = mappedTop;
+                    position.cy = state.height;
+                    position.flags &= ~(SWP_NOMOVE | SWP_NOSIZE);
+                    return result;
+                }
+                if (requested.y > rect.top && rect.top <= liftedTop + 2 && requested.y < nativeShownTop - 2) {
+                    state.sliding = true;
+                    state.hiding = true;
+                    return result;
+                }
+                if (requested.y <= nativeShownTop + 2) {
+                    state.sliding = false;
+                    state.hiding = false;
+                }
+            } else if (state.sliding || state.hiding) {
                 return result;
-            if (std::abs(bottom - monitor.bottom) <= 2 ||
-                std::abs(bottom + state.offset - monitor.bottom) <= 2 ||
-                std::abs(requestedBottom - monitor.bottom) <= 2 ||
-                std::abs(requestedBottom + state.offset - monitor.bottom) <= 2) {
+            }
+            if (std::abs(bottom - monitorBottom) <= 2 ||
+                std::abs(bottom + state.offset - monitorBottom) <= 2 ||
+                std::abs(requestedBottom - monitorBottom) <= 2 ||
+                std::abs(requestedBottom + state.offset - monitorBottom) <= 2) {
                 bool unchanged = (position.flags & (SWP_NOMOVE | SWP_NOSIZE)) == (SWP_NOMOVE | SWP_NOSIZE) &&
                                  rect.top == liftedTop && rect.bottom - rect.top == state.height;
                 if (!unchanged) {
@@ -283,7 +325,7 @@ HRESULT TaskbarPosition::Restore() {
         RECT rect{}, monitor{};
         if (GetWindowRect(window, &rect) && MonitorBounds(window, monitor)) {
             int height = static_cast<int>(std::lround(state->nativeHeight * GetDpiForWindow(window) / 96.0));
-            bool docked = rect.bottom - rect.top > 8 &&
+            bool docked = rect.bottom - rect.top > 8 && rect.top < monitor.bottom - 2 &&
                           (std::abs(rect.bottom + state->offset - monitor.bottom) <= 2 ||
                            std::abs(rect.bottom - monitor.bottom) <= 2);
             state->restoring = true;
