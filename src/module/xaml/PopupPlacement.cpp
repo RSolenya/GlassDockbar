@@ -53,7 +53,7 @@ int ScreenRightBottom(HMONITOR monitorHandle, const MONITORINFO& monitor, const 
         reinterpret_cast<LPARAM>(&search));
     if (!search.overlapsRight)
         return edgeBottom;
-    int bottom = std::min(monitor.rcWork.bottom - gap, search.top - gap);
+    int bottom = std::min<int>(monitor.rcWork.bottom - gap, search.top - gap);
     if (anchor && anchor->y > monitor.rcMonitor.top && anchor->y < monitor.rcMonitor.bottom)
         bottom = std::min(bottom, static_cast<int>(anchor->y) - gap);
     return bottom;
