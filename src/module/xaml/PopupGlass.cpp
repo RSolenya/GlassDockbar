@@ -22,9 +22,8 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
             return hr;
         m_observing = true;
     }
-    HRESULT hr = m_properties.Ensure(
-        m_grid, L"Grid.Background",
-        m_failed ? GlassTintMarkup(style) : L"<SolidColorBrush Color=\"Transparent\"/>", true);
+    HRESULT hr =
+        m_liquid ? S_OK : m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
     if (SUCCEEDED(hr))
         hr = m_properties.Ensure(m_grid, L"Grid.BorderBrush", L"Transparent");
     if (SUCCEEDED(hr))
@@ -40,43 +39,13 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
         hr = m_grid.Bounds(bounds);
     if (FAILED(hr))
         return hr == ElementExpired ? S_OK : hr;
-    if (!host || !IsWindow(host) || bounds.width <= 0 || bounds.height <= 0) {
+    if (!host || !IsWindowVisible(host) || bounds.width <= 0 || bounds.height <= 0) {
         m_failed = false;
         hr = m_material.Restore();
         m_liquid = false;
         return FAILED(hr) && hr != ElementExpired
                    ? hr
-                   : m_properties.Ensure(m_grid, L"Grid.Background",
-                                         L"<SolidColorBrush Color=\"Transparent\"/>", true);
-    }
-    if (!IsWindowVisible(host)) {
-        m_failed = false;
-        if (m_surface.Object()) {
-            POINT origin{};
-            if (island && island != host)
-                MapWindowPoints(island, host, &origin, 1);
-            double scale = GetDpiForWindow(host) / 96.0;
-            if (scale > 0) {
-                material::win32::SurfacePlacement placement{
-                    host,
-                    bounds.x + origin.x / scale,
-                    bounds.y + origin.y / scale,
-                    bounds.width,
-                    bounds.height,
-                    std::min({radius, bounds.width / 2, bounds.height / 2})};
-                if (sample)
-                    placement.samplingArea = material::win32::SamplingArea{
-                        placement.x, placement.y, placement.width, placement.height};
-                ComPtr<IInspectable> source;
-                if (SUCCEEDED(m_grid.Resolve(IID_PPV_ARGS(source.GetAddressOf()))))
-                    m_material.Apply(
-                        m_surface.Object(), placement, style,
-                        MaterialSurface::PositionSource{source.Get(), origin.x / scale, origin.y / scale});
-            }
-        }
-        m_liquid = false;
-        return m_properties.Ensure(m_grid, L"Grid.Background",
-                                   L"<SolidColorBrush Color=\"Transparent\"/>", true);
+                   : m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
     }
     if (m_failed)
         return S_OK;
@@ -115,11 +84,12 @@ HRESULT PopupGlass::Apply(HWND host, HWND island, double radius, std::optional<E
         m_failed = true;
         m_liquid = false;
         m_material.Restore();
-        return m_properties.Ensure(m_grid, L"Grid.Background", GlassTintMarkup(style), true);
+        return S_OK;
     }
     m_liquid = hr == S_OK;
-    return m_properties.Ensure(m_grid, L"Grid.Background", L"<SolidColorBrush Color=\"Transparent\"/>",
-                               true);
+    return m_properties.Ensure(
+        m_grid, L"Grid.Background",
+        hr == S_OK ? L"<SolidColorBrush Color=\"Transparent\"/>" : GlassTintMarkup(style), true);
 }
 
 HRESULT PopupGlass::Restore() {
