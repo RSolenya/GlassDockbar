@@ -27,6 +27,7 @@ const FieldBinding bindings[]{
     {Setting::ExplorerEnabled, IDC_EXPLORER, 0, L""},
     {Setting::MenuEnabled, IDC_MENUS, 0, L""},
     {Setting::AdaptiveContent, IDC_ADAPTIVE_CONTENT, 1, L""},
+    {Setting::DockCrystalGlass, IDC_DOCK_CRYSTAL_GLASS, 1, L""},
     {Setting::Maximize, IDC_MAXIMIZE, 1, L""},
     {Setting::NotificationAboveTaskbar, IDC_NOTIFICATION_ABOVE_TASKBAR, 1, L""},
     {Setting::TrayCorner, IDC_TRAY_CORNER, 1, L"隐藏图标弹窗的圆角"},
