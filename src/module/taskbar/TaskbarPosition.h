@@ -25,6 +25,8 @@ private:
         int offset = 0;
         int height = 0;
         double nativeHeight = 48.0;
+        int lastRequestedY = 0;
+        bool hasRequestedY = false;
         bool restoring = false;
         bool positioning = false;
         bool hiding = false;
