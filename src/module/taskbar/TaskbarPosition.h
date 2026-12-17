@@ -24,10 +24,11 @@ private:
         HWND handle;
         int offset = 0;
         int height = 0;
-        double nativeHeight = 0;
+        double nativeHeight = 48.0;
         bool restoring = false;
         bool positioning = false;
         bool hiding = false;
+        bool sliding = false;
         HRGN nativeRegion = nullptr;
         bool fullNativeRegion = false;
         bool regionRestored = false;
