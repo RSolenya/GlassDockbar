@@ -57,6 +57,10 @@ void SettingsPages::Create(HWND content, HWND appearance, const CreateControl& c
         CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 1);
     for (const auto* name : {L"在 Dock 上方保留空间", L"最大化窗口覆盖 Dock", L"Dock 叠加在窗口上方"})
         SendMessageW(Find(IDC_MAXIMIZE), CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
+    Label(L"通知与日历避开任务栏", L"开启时上抬空出任务栏位置，关闭时紧挨屏幕底边",
+          IDC_NOTIFICATION_ABOVE_TASKBAR, 1);
+    Add(L"BUTTON", L"通知与日历避开任务栏", IDC_NOTIFICATION_ABOVE_TASKBAR,
+        BS_AUTOCHECKBOX | WS_TABSTOP, 1);
     Label(L"文件窗口", L"沿用系统窗口支持的圆角大小", IDC_EXPLORER_CORNER, 1);
     auto corners = Add(L"COMBOBOX", L"文件窗口圆角", IDC_EXPLORER_CORNER,
                        CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 1);
@@ -131,6 +135,7 @@ void SettingsPages::Layout(int page, int width) {
         Row(IDC_ADAPTIVE_CONTENT, 362);
         Row(IDC_MAXIMIZE, BehaviorTop, 64);
         Row(IDC_WINDOW_GAP, BehaviorTop + 64, 64);
+        Row(IDC_NOTIFICATION_ABOVE_TASKBAR, BehaviorTop + 128, 58);
         Row(IDC_STARTUP, StartupTop);
         Place(IDC_STARTUP_ACTION, width - Margin - 216, StartupTop + 12, 126, 34);
         for (int row = 0; row < static_cast<int>(std::size(CornerFields)); ++row)
@@ -193,8 +198,8 @@ void SettingsPages::Paint(HDC dc, int invalid, GlassComponent component) const {
             m_theme.Text(dc, {area.right + Scale(18), area.top, area.right + Scale(48), area.bottom}, L"DIP",
                          m_theme.Colors().Muted, Font::BodyMedium);
         }
-        heading(BehaviorTop - 32, L"窗口行为 · 仅在 Dock 开启时生效");
-        card(BehaviorTop, 128);
+        heading(BehaviorTop - 32, L"窗口与面板行为");
+        card(BehaviorTop, 186);
         Field(dc, IDC_WINDOW_GAP, invalid);
         heading(StartupTop - 32, L"启动");
         card(StartupTop, 58);
