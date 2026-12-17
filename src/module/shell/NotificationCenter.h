@@ -12,7 +12,8 @@ public:
     NotificationCenter(ElementRegistry& elements, std::function<void()> invalidate);
     ~NotificationCenter();
     static bool IsRootType(std::wstring_view type);
-    HRESULT Apply(const Settings& settings, bool glass = true);
+    HRESULT Apply(const Settings& settings, bool glass = true, bool avoidTaskbar = true,
+                  bool dockEnabled = true);
     HRESULT Restore();
     unsigned Count() const {
         return m_page.Id() ? 1 : 0;
