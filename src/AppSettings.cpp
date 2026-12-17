@@ -101,6 +101,7 @@ AppSettings LoadSettings(const std::filesystem::path& path) {
     config.shellGlass = ReadFeature(path, L"ShellGlass");
     config.explorerGlass = ReadFeature(path, L"ExplorerGlass");
     config.contextMenuGlass = ReadFeature(path, L"ContextMenuGlass");
+    config.notificationAboveTaskbar = ReadFeature(path, L"NotificationAboveTaskbar", true);
     auto& settings = config.dock;
     settings.cornerRadius = ReadNumber(path, L"CornerRadius", L"18");
     settings.bottomDistance = Read(path, L"BottomDistance", L"").empty()
