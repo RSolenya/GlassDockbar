@@ -15,9 +15,9 @@ public:
     DockSurface(const DockSurface&) = delete;
     DockSurface& operator=(const DockSurface&) = delete;
     HRESULT Apply(const Element& parent, const Element& tray, const Settings& settings, double width,
-                  double height);
+                  double height, HWND host = nullptr, bool showSeparator = true);
     HRESULT Restore();
-    void Anchor(const Element& button);
+    void Anchor(const Element& button, HWND host = nullptr);
 
 private:
     PanelChild m_surface;
