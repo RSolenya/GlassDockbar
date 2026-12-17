@@ -437,4 +437,41 @@ void DockSurface::Anchor(const Element& button, HWND host) {
     xaml::Point top{};
     if (SUCCEEDED(m_surface.Object()->TransformToVisual(nullptr, transform.GetAddressOf())) &&
         SUCCEEDED(transform->TransformPoint({0, 0}, &top))) {
-        double scale = GetDpiForWindow(targetHost) / 96
+    double scale = GetDpiForWindow(targetHost) / 96.0;
+        if (FAILED(button.Bounds(bounds)) || bounds.width <= 0) {
+            RECT client{};
+            GetClientRect(targetHost, &client);
+            bounds.x = client.right / (2 * scale);
+            bounds.width = 0;
+        }
+        m_anchor.Publish(targetHost,
+                         {static_cast<LONG>(std::lround((bounds.x + bounds.width / 2) * scale)),
+                          static_cast<LONG>(std::lround(top.y * scale))});
+    }
+}
+
+HRESULT DockSurface::Restore() {
+    m_anchor.Reset();
+    if (m_shadow)
+        m_shadow->Reset();
+    m_size.Reset();
+    HRESULT hr = m_material.Restore();
+    HRESULT separator = m_separator.Reset();
+    if (FAILED(separator)) {
+        hr = separator;
+    }
+    HRESULT removed = m_surface.Reset();
+    if (FAILED(removed)) {
+        hr = removed;
+    }
+    if (SUCCEEDED(hr)) {
+        m_height = -1;
+        m_width = -1;
+        m_radius = -1;
+        m_liquid = false;
+        m_materialFailed = false;
+    }
+    return hr;
+}
+
+} // namespace glass
