@@ -27,6 +27,7 @@ enum class Setting {
     ExplorerEnabled,
     MenuEnabled,
     AdaptiveContent,
+    DockCrystalGlass,
     Maximize,
     NotificationAboveTaskbar,
     TrayCorner,
