@@ -3,62 +3,15 @@
 #include <algorithm>
 #include <cmath>
 #include <commctrl.h>
-#include <cstdint>
-#include <cwchar>
-#include <iterator>
 #include <utility>
 
 namespace glass {
-namespace {
 
-constexpr wchar_t DockSpanProperty[] = L"GlassDockbar.DockSpan";
-
-int ScreenRightBottom(HMONITOR monitorHandle, const MONITORINFO& monitor, const std::optional<POINT>& anchor,
-                      int panelWidth, int gap) {
-    int edgeBottom = monitor.rcMonitor.bottom - gap;
-    int panelLeft = monitor.rcMonitor.right - gap - std::max(panelWidth, 0);
-    struct TraySearch {
-        HMONITOR monitor;
-        int panelLeft;
-        int gap;
-        int top;
-        bool overlapsRight;
-    } search{monitorHandle, panelLeft, gap, monitor.rcMonitor.bottom, false};
-    EnumWindows(
-        [](HWND window, LPARAM data) -> BOOL {
-            auto& search = *reinterpret_cast<TraySearch*>(data);
-            if (!IsWindowVisible(window))
-                return TRUE;
-            wchar_t type[64]{};
-            GetClassNameW(window, type, std::size(type));
-            if (wcscmp(type, L"Shell_TrayWnd") && wcscmp(type, L"Shell_SecondaryTrayWnd"))
-                return TRUE;
-            if (MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != search.monitor)
-                return TRUE;
-            RECT rect{};
-            if (!GetWindowRect(window, &rect) || rect.bottom - rect.top <= 8)
-                return FALSE;
-            search.top = std::min(search.top, static_cast<int>(rect.top));
-            auto packed = reinterpret_cast<std::uint64_t>(GetPropW(window, DockSpanProperty));
-            if (packed) {
-                LONG clientRight = static_cast<std::int32_t>(static_cast<std::uint32_t>(packed >> 32));
-                POINT rightPt{clientRight, 0};
-                if (ClientToScreen(window, &rightPt))
-                    search.overlapsRight = rightPt.x > search.panelLeft - search.gap;
-            } else {
-                search.overlapsRight = rect.right > search.panelLeft - search.gap;
-            }
-            return FALSE;
-        },
-        reinterpret_cast<LPARAM>(&search));
-    if (!search.overlapsRight)
-        return edgeBottom;
-    int bottom = std::min<int>(monitor.rcWork.bottom - gap, search.top - gap);
-    if (anchor && anchor->y > monitor.rcMonitor.top && anchor->y < monitor.rcMonitor.bottom)
-        bottom = std::min(bottom, static_cast<int>(anchor->y) - gap);
-    return bottom;
-}
-
+void PopupPlacement::SetBottomReserve(double dip) {
+    if (m_bottomReserve == dip)
+        return;
+    m_bottomReserve = dip;
+    m_limits.RestoreAll();
 }
 
 HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, ElementBounds bounds, bool center) {
@@ -84,11 +37,15 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
         return Restore();
     double scale = GetDpiForWindow(m_window) / 96.0;
     int gap = static_cast<int>(std::lround(8 * scale));
-    int panelWidth = static_cast<int>(std::lround(bounds.width * scale));
+    int workReserve = static_cast<int>(monitor.rcMonitor.bottom - monitor.rcWork.bottom);
+    int reserve = m_bottomReserve > 0
+                      ? std::max(static_cast<int>(std::lround(m_bottomReserve * scale)), workReserve)
+                      : 0;
     int bottom = m_placement == Placement::ScreenRight
-                     ? ScreenRightBottom(m_monitor, monitor, anchor, panelWidth, gap)
-                     : std::min(monitor.rcWork.bottom, anchor->y - gap);
-    int top = m_placement == Placement::ScreenRight ? monitor.rcMonitor.top + gap : monitor.rcWork.top;
+                     ? static_cast<int>(monitor.rcMonitor.bottom) - reserve - gap
+                     : std::min<int>(monitor.rcWork.bottom, anchor->y - gap);
+    int top = m_placement == Placement::ScreenRight ? static_cast<int>(monitor.rcMonitor.top) + gap
+                                                    : static_cast<int>(monitor.rcWork.top);
     double available = std::max(1.0, (bottom - top) / scale);
     // Limit the layout itself so tall menus keep their footer and scroll their content.
     if (bounds.height > available || m_limits.Count()) {
@@ -106,7 +63,7 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
     MapWindowPoints(host.island, m_window, &origin, 1);
     m_center = center;
     m_left = origin.x + static_cast<int>(std::lround(bounds.x * scale));
-    m_width = panelWidth;
+    m_width = static_cast<int>(std::lround(bounds.width * scale));
     m_right = client.right - origin.x - static_cast<int>(std::lround((bounds.x + bounds.width) * scale));
     m_bottom = client.bottom - origin.y - static_cast<int>(std::lround((bounds.y + bounds.height) * scale));
     m_measured = true;
@@ -138,10 +95,15 @@ bool PopupPlacement::Position(WINDOWPOS& position) {
     int height = position.flags & SWP_NOSIZE ? rect.bottom - rect.top : position.cy;
     int width = position.flags & SWP_NOSIZE ? rect.right - rect.left : position.cx;
     int bottomFrame = rect.bottom - origin.y - client.bottom;
+    double scale = GetDpiForWindow(m_window) / 96.0;
     int gap = MulDiv(8, GetDpiForWindow(m_window), 96);
+    int workReserve = static_cast<int>(monitor.rcMonitor.bottom - monitor.rcWork.bottom);
+    int reserve = m_bottomReserve > 0
+                      ? std::max(static_cast<int>(std::lround(m_bottomReserve * scale)), workReserve)
+                      : 0;
     int bottom = m_placement == Placement::ScreenRight
-                     ? ScreenRightBottom(m_monitor, monitor, anchor, m_width, gap)
-                     : std::min(monitor.rcWork.bottom, anchor->y - gap);
+                     ? static_cast<int>(monitor.rcMonitor.bottom) - reserve - gap
+                     : std::min<int>(monitor.rcWork.bottom, anchor->y - gap);
     if (position.flags & SWP_NOMOVE)
         position.x = rect.left;
     if (m_placement == Placement::ScreenRight)
