@@ -32,7 +32,7 @@ const FieldBinding bindings[]{
     {Setting::TrayCorner, IDC_TRAY_CORNER, 1, L"隐藏图标弹窗的圆角"},
     {Setting::StartCorner, IDC_START_CORNER, 1, L"同时应用到搜索面板"},
     {Setting::QuickCorner, IDC_QUICK_CORNER, 1, L"网络、音量等快捷面板"},
-    {Setting::NotificationCorner, IDC_NOTIFICATION_CORNER, 1, L"靠右显示，位置可自行设置"},
+    {Setting::NotificationCorner, IDC_NOTIFICATION_CORNER, 1, L"通知与日历面板的圆角"},
     {Setting::ExplorerCorner, IDC_EXPLORER_CORNER, 1, L"沿用系统窗口支持的圆角大小"},
     {Setting::MenuCorner, IDC_MENU_CORNER, 1, L"菜单背景与轮廓使用同一圆角"},
 };
