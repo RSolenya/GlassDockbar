@@ -49,6 +49,8 @@ void SettingsPages::Create(HWND content, HWND appearance, const CreateControl& c
     }
     Label(L"内容自适应缩放", L"等比放大图标与托盘，保留固定内边距", IDC_ADAPTIVE_CONTENT, 1);
     Add(L"BUTTON", L"内容自适应缩放", IDC_ADAPTIVE_CONTENT, BS_AUTOCHECKBOX | WS_TABSTOP, 1);
+    Label(L"任务栏通透与阴影", L"通透玻璃加外投影，关闭复原", IDC_DOCK_CRYSTAL_GLASS, 1);
+    Add(L"BUTTON", L"任务栏通透与阴影", IDC_DOCK_CRYSTAL_GLASS, BS_AUTOCHECKBOX | WS_TABSTOP, 1);
     Label(L"添加到 Windows 启动项", L"登录时在后台启用已保存的效果", IDC_STARTUP, 1);
     Add(L"BUTTON", L"添加到 Windows 启动项", IDC_STARTUP, BS_AUTOCHECKBOX | WS_TABSTOP, 1);
     Add(L"BUTTON", L"系统启动设置", IDC_STARTUP_ACTION, BS_PUSHBUTTON | WS_TABSTOP, 1);
@@ -133,6 +135,7 @@ void SettingsPages::Layout(int page, int width) {
         for (int row = 0; row < static_cast<int>(std::size(DockFields)); ++row)
             Row(DockFields[row], 130 + row * 58);
         Row(IDC_ADAPTIVE_CONTENT, 362);
+        Row(IDC_DOCK_CRYSTAL_GLASS, 420);
         Row(IDC_MAXIMIZE, BehaviorTop, 64);
         Row(IDC_WINDOW_GAP, BehaviorTop + 64, 64);
         Row(IDC_NOTIFICATION_ABOVE_TASKBAR, BehaviorTop + 128, 58);
@@ -188,7 +191,7 @@ void SettingsPages::Paint(HDC dc, int invalid, GlassComponent component) const {
                           m_theme.Colors().Card, m_theme.Colors().Card);
     } else if (m_page == 1) {
         heading(100, L"Dock 布局");
-        card(130, 58 * (static_cast<int>(std::size(DockFields)) + 1));
+        card(130, 58 * (static_cast<int>(std::size(DockFields)) + 2));
         for (int id : DockFields) {
             Field(dc, id, invalid);
             RECT area{};
