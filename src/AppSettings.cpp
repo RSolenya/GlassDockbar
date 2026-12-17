@@ -102,6 +102,7 @@ AppSettings LoadSettings(const std::filesystem::path& path) {
     config.explorerGlass = ReadFeature(path, L"ExplorerGlass");
     config.contextMenuGlass = ReadFeature(path, L"ContextMenuGlass");
     config.notificationAboveTaskbar = ReadFeature(path, L"NotificationAboveTaskbar", true);
+    config.dockCrystalGlass = ReadFeature(path, L"DockCrystalGlass", true);
     auto& settings = config.dock;
     settings.cornerRadius = ReadNumber(path, L"CornerRadius", L"18");
     settings.bottomDistance = Read(path, L"BottomDistance", L"").empty()
@@ -203,6 +204,7 @@ void SaveSettings(const std::filesystem::path& path, const AppSettings& settings
     write(L"Features", L"ExplorerGlass", settings.explorerGlass ? L"1" : L"0");
     write(L"Features", L"ContextMenuGlass", settings.contextMenuGlass ? L"1" : L"0");
     write(L"Features", L"NotificationAboveTaskbar", settings.notificationAboveTaskbar ? L"1" : L"0");
+    write(L"Features", L"DockCrystalGlass", settings.dockCrystalGlass ? L"1" : L"0");
     WritePrivateProfileStringW(nullptr, nullptr, nullptr, temporary);
     if (!MoveFileExW(temporary, target.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         throw std::system_error(GetLastError(), std::system_category(), "Save configuration");
