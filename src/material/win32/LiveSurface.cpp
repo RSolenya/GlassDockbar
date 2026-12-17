@@ -322,16 +322,12 @@ struct LiveSurface::State {
                 bool fresh = false;
                 if (!GetMonitorInfoW(MonitorFromWindow(current.window, MONITOR_DEFAULTTONEAREST), &monitor)) {
                     hr = HRESULT_FROM_WIN32(GetLastError());
+                } else if (!IntersectRect(&region, &region, &monitor.rcMonitor)) {
+                    hr = S_FALSE;
                 } else {
-                    if (current.samplingArea && monitor.rcMonitor.right - region.right <= 128)
-                        region.right = monitor.rcMonitor.right;
-                    if (!IntersectRect(&region, &region, &monitor.rcMonitor)) {
-                        hr = S_FALSE;
-                    } else {
-                        hr = backdrop.Update(current.window, region, wake.Get(), fresh, sceneDirty,
-                                             current.matchDisplayRate);
-                        backdropResizes = backdrop.Allocations();
-                    }
+                    hr = backdrop.Update(current.window, region, wake.Get(), fresh, sceneDirty,
+                                         current.matchDisplayRate);
+                    backdropResizes = backdrop.Allocations();
                 }
                 if (hr == S_OK) {
                     Request latest;
@@ -349,10 +345,8 @@ struct LiveSurface::State {
                                  latest.origin.y != origin.y;
                         request = latest;
                         surface = next;
-                    } else if (presented) {
-                        hr = S_FALSE;
-                        SetEvent(wake.Get());
                     } else {
+                        hr = S_FALSE;
                         SetEvent(wake.Get());
                     }
                 }
@@ -423,7 +417,7 @@ struct LiveSurface::State {
                 diag::Write(diag::Level::Trace, "render", "surface.stats", diag::Code::HResult(hr), detail);
                 lastDiagnostic = GetTickCount64();
             }
-            DWORD timeout = FAILED(hr) ? 1000 : (visible && hr == S_FALSE ? 16 : INFINITE);
+            DWORD timeout = FAILED(hr) ? 1000 : (hr == S_FALSE && captures.load() ? 100 : INFINITE);
             DWORD wait = MsgWaitForMultipleObjectsEx(3, events, timeout, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             sceneDirty = wait == WAIT_OBJECT_0 + 2;
             if (wait == WAIT_OBJECT_0) {
