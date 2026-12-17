@@ -155,13 +155,10 @@ HRESULT MaterialSurface::Apply(IInspectable* target, const material::win32::Surf
         m_state->invalidate = m_invalidate;
         std::weak_ptr<State> weak = m_state;
         DWORD thread = GetCurrentThreadId();
-        HRESULT hr = m_state->live.Start(current, style, [weak, thread](HRESULT status) {
-            UiTasks::Post(thread, [weak, status] {
-                if (auto state = weak.lock(); state && state->active) {
-                    if (state->visual)
-                        state->visual->put_Opacity(status == S_OK ? 1.0f : 0.0f);
-                    if (state->invalidate)
-                        state->invalidate();
+        HRESULT hr = m_state->live.Start(current, style, [weak, thread](HRESULT) {
+            UiTasks::Post(thread, [weak] {
+                if (auto state = weak.lock(); state && state->active && state->invalidate) {
+                    state->invalidate();
                 }
             });
         });
