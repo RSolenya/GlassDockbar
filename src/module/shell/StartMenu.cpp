@@ -18,6 +18,8 @@ StartMenu::StartMenu(ElementRegistry& elements, std::function<void()> invalidate
         m_properties.Retire(element);
         if (m_surface && element.Id() == m_panel.Id())
             m_surface->Retire(element);
+        if (m_companionSurface && element.Id() == m_companion.Id())
+            m_companionSurface->Retire(element);
     });
 }
 
@@ -66,24 +68,33 @@ HRESULT StartMenu::Apply(const Settings&, bool glass) {
         return hr;
     if (!glass) {
         m_surface->Restore();
+        m_companionSize.Reset();
+        m_companionSurface.reset();
+        m_companion = {};
         return m_properties.RestoreAll();
     }
     auto style = material::ShellStyle(GlassComponent::Start);
     double radius = material::CornerRadius(SurfaceCorner::Start);
+    auto styleBorders = [&](ElementId rootId) -> HRESULT {
+        for (auto name : {L"AcrylicBorder", L"AcrylicOverlay"}) {
+            for (const auto& border : m_elements.Find({L"Windows.UI.Xaml.Controls.Border", name, rootId})) {
+                HRESULT borderHr = m_properties.Ensure(border, L"Border.Background", L"Transparent");
+                if (SUCCEEDED(borderHr))
+                    borderHr = m_properties.Ensure(border, L"Border.BorderBrush", L"Transparent");
+                if (SUCCEEDED(borderHr))
+                    borderHr = m_properties.Ensure(border, L"Border.CornerRadius", std::to_wstring(radius));
+                if (FAILED(borderHr))
+                    return borderHr;
+            }
+        }
+        return S_OK;
+    };
     hr = m_surface->Apply(m_host.window, m_host.island, radius, bounds, style);
     if (FAILED(hr))
         return hr;
-    for (auto name : {L"AcrylicBorder", L"AcrylicOverlay"}) {
-        for (const auto& border : m_elements.Find({L"Windows.UI.Xaml.Controls.Border", name, m_panel.Id()})) {
-            hr = m_properties.Ensure(border, L"Border.Background", L"Transparent");
-            if (SUCCEEDED(hr))
-                hr = m_properties.Ensure(border, L"Border.BorderBrush", L"Transparent");
-            if (SUCCEEDED(hr))
-                hr = m_properties.Ensure(border, L"Border.CornerRadius", std::to_wstring(radius));
-            if (FAILED(hr))
-                return hr;
-        }
-    }
+    hr = styleBorders(m_panel.Id());
+    if (FAILED(hr))
+        return hr;
     for (const auto& search : m_elements.Find({L"StartMenu.SearchBoxToggleButton", L"", m_panel.Id()})) {
         for (const auto& border :
              m_elements.Find({L"Windows.UI.Xaml.Controls.Border", L"BorderElement", search.Id()})) {
@@ -92,11 +103,46 @@ HRESULT StartMenu::Apply(const Settings&, bool glass) {
                 return hr;
         }
     }
+    auto companions =
+        m_elements.Find({L"Windows.UI.Xaml.Controls.Grid", L"CompanionRoot", frames.front().Id()});
+    Element companion = companions.empty() ? Element{} : companions.front();
+    ElementSize companionSize{};
+    ElementBounds companionBounds{};
+    bool companionVisible = companion.Id() && SUCCEEDED(companion.Size(companionSize)) &&
+                            companionSize.width > 0 && companionSize.height > 0 &&
+                            SUCCEEDED(m_elements.LayoutBounds(companion, companionBounds)) &&
+                            companionBounds.width > 0 && companionBounds.height > 0;
+    if (!companionVisible) {
+        m_companionSize.Reset();
+        m_companionSurface.reset();
+        m_companion = {};
+    } else {
+        if (m_companion.Id() != companion.Id() || !m_companionSurface) {
+            m_companionSize.Reset();
+            m_companionSurface.reset();
+            m_companion = companion;
+            m_companionSurface = std::make_unique<PopupGlass>(m_companion, m_invalidate);
+            m_companionSize.Attach(m_companion, m_invalidate);
+        }
+        HRESULT companionHr =
+            m_companionSurface->Apply(m_host.window, m_host.island, radius, companionBounds, style);
+        if (SUCCEEDED(companionHr))
+            companionHr = styleBorders(m_companion.Id());
+        if (FAILED(companionHr)) {
+            Log(L"Cannot style Start menu companion", companionHr);
+            m_companionSize.Reset();
+            m_companionSurface.reset();
+            m_companion = {};
+        }
+    }
     return S_OK;
 }
 
 HRESULT StartMenu::Restore() {
     HRESULT placement = m_placement.Restore();
+    m_companionSize.Reset();
+    auto companionSurface = std::move(m_companionSurface);
+    companionSurface.reset();
     auto surface = std::move(m_surface);
     surface.reset();
     HRESULT hr = m_properties.RestoreAll();
@@ -104,6 +150,7 @@ HRESULT StartMenu::Restore() {
         RemoveWindowSubclass(m_host.window, WindowProc, reinterpret_cast<UINT_PTR>(this));
     m_host = {};
     m_panel = {};
+    m_companion = {};
     return FAILED(placement) ? placement : hr;
 }
 
