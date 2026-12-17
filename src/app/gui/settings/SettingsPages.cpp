@@ -57,7 +57,7 @@ void SettingsPages::Create(HWND content, HWND appearance, const CreateControl& c
         CBS_DROPDOWNLIST | CBS_OWNERDRAWFIXED | CBS_HASSTRINGS | WS_VSCROLL | WS_TABSTOP, 1);
     for (const auto* name : {L"在 Dock 上方保留空间", L"最大化窗口覆盖 Dock", L"Dock 叠加在窗口上方"})
         SendMessageW(Find(IDC_MAXIMIZE), CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(name));
-    Label(L"通知与日历避开任务栏", L"开启时上抬空出任务栏位置，关闭时紧挨屏幕底边",
+    Label(L"通知与日历避开任务栏", L"开启上抬留空，关闭贴近底边",
           IDC_NOTIFICATION_ABOVE_TASKBAR, 1);
     Add(L"BUTTON", L"通知与日历避开任务栏", IDC_NOTIFICATION_ABOVE_TASKBAR,
         BS_AUTOCHECKBOX | WS_TABSTOP, 1);
