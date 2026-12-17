@@ -116,34 +116,6 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
     if (SUCCEEDED(hr) && m_separator.Object()) {
         hr = m_separator.Ensure();
     }
-    const bool crystal = crystalMode.load(std::memory_order_relaxed);
-    if (SUCCEEDED(hr) && static_cast<bool>(m_shadow) != crystal) {
-        ComPtr<xaml::IDependencyObject> surface;
-        hr = m_surface.Object()->QueryInterface(xaml::DependencyObjectId,
-                                                reinterpret_cast<void**>(surface.GetAddressOf()));
-        PropertyValue brush, thickness;
-        if (SUCCEEDED(hr)) {
-            hr = ParseSetter(L"Border.BorderBrush",
-                             crystal ? L"<SolidColorBrush Color=\"#26000000\"/>"
-                                     : L"<SolidColorBrush Color=\"#00000000\"/>",
-                             true, brush);
-        }
-        if (SUCCEEDED(hr)) {
-            hr = ParseSetter(L"Border.BorderThickness", crystal ? L"1" : L"0", false, thickness);
-        }
-        if (SUCCEEDED(hr)) {
-            hr = surface->SetValue(brush.property.Get(), brush.value.Get());
-        }
-        if (SUCCEEDED(hr)) {
-            hr = surface->SetValue(thickness.property.Get(), thickness.value.Get());
-        }
-        if (SUCCEEDED(hr)) {
-            if (crystal)
-                m_shadow = std::make_unique<Shadow>();
-            else
-                m_shadow.reset();
-        }
-    }
     ComPtr<xaml::IFrameworkElement> element;
     if (SUCCEEDED(hr)) {
         hr = m_surface.Object()->QueryInterface(xaml::FrameworkElementId,
@@ -164,6 +136,7 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
         hr = transform->TransformBounds({0, 0, static_cast<float>(width), static_cast<float>(height)},
                                         &bounds);
     }
+    const bool crystal = crystalMode.load(std::memory_order_relaxed);
     bool liquid = false;
     if (SUCCEEDED(hr) && targetHost && !m_materialFailed) {
         material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
@@ -175,7 +148,8 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
             style.regionBlurRadius = 0.0f;
             style.refractionHeight = std::clamp(bounds.height * 0.30f, 1.0f, 14.0f);
             style.refractionAmount = -24.0f;
-            style.innerShadow = 0.26f;
+            style.innerShadow = 0.38f;
+            style.rimGlow = 0.28f;
         } else {
             ElementBounds trayBounds;
             if (SUCCEEDED(tray.Bounds(trayBounds)) && trayBounds.width > 0) {
