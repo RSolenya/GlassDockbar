@@ -27,6 +27,7 @@ private:
         double nativeHeight = 0;
         bool restoring = false;
         bool positioning = false;
+        bool hiding = false;
         HRGN nativeRegion = nullptr;
         bool fullNativeRegion = false;
         bool regionRestored = false;
