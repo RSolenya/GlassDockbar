@@ -6,12 +6,12 @@
 namespace glass {
 
 struct Settings {
-    static constexpr int MinHeight = 60, MaxHeight = 160, MaxBottomDistance = 160, MaxWidth = 32768;
+    static constexpr int MinHeight = 44, MaxHeight = 160, MaxBottomDistance = 160, MaxWidth = 32768;
     double cornerRadius = 18;
     double bottomDistance = 12;
     double tintOpacity = 0.35;
     double width = 0;
-    double height = 60;
+    double height = 48;
     std::uint32_t tintColor = 0x202028;
     std::uint32_t adaptiveContent = 0;
 
