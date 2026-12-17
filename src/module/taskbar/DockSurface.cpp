@@ -4,9 +4,12 @@
 #include "diag/Log.h"
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 
 namespace glass {
 namespace {
+
+constexpr wchar_t DockSpanProperty[] = L"GlassDockbar.DockSpan";
 
 HWND TaskbarWindow() {
     struct Result {
@@ -127,6 +130,17 @@ HRESULT DockSurface::Apply(const Element& parent, const Element& tray, const Set
         hr = transform->TransformBounds({0, 0, static_cast<float>(width), static_cast<float>(height)},
                                         &bounds);
     }
+    if (SUCCEEDED(hr) && targetHost) {
+        double scale = GetDpiForWindow(targetHost) / 96.0;
+        auto left = static_cast<std::uint32_t>(static_cast<std::int32_t>(std::lround(bounds.x * scale)));
+        auto right = static_cast<std::uint32_t>(
+            static_cast<std::int32_t>(std::lround((bounds.x + bounds.width) * scale)));
+        auto packed = static_cast<std::uint64_t>(left) | (static_cast<std::uint64_t>(right) << 32);
+        if (m_spanHost && m_spanHost != targetHost)
+            RemovePropW(m_spanHost, DockSpanProperty);
+        if (SetPropW(targetHost, DockSpanProperty, reinterpret_cast<HANDLE>(packed)))
+            m_spanHost = targetHost;
+    }
     bool liquid = false;
     if (SUCCEEDED(hr) && targetHost && !m_materialFailed) {
         material::win32::SurfacePlacement placement{targetHost,   bounds.x,      bounds.y,
@@ -194,6 +208,10 @@ void DockSurface::Anchor(const Element& button, HWND host) {
 
 HRESULT DockSurface::Restore() {
     m_anchor.Reset();
+    if (m_spanHost) {
+        RemovePropW(m_spanHost, DockSpanProperty);
+        m_spanHost = nullptr;
+    }
     m_size.Reset();
     HRESULT hr = m_material.Restore();
     HRESULT separator = m_separator.Reset();
