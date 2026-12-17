@@ -36,6 +36,7 @@ private:
     Element m_frame;
     Element m_tray;
     Element m_parent;
+    Element m_surfaceHost;
     Element m_trayRoot;
     std::function<void()> m_invalidate;
     PropertyStore m_properties;
@@ -50,6 +51,7 @@ private:
     TaskListWidth m_taskListWidth;
     HRESULT m_weatherResult = S_OK;
     bool m_initialized = false;
+    bool m_embeddedSurface = false;
     double m_contentHeight = 48;
     double m_height = 60;
 };
