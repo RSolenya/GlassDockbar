@@ -3,9 +3,63 @@
 #include <algorithm>
 #include <cmath>
 #include <commctrl.h>
+#include <cstdint>
+#include <cwchar>
+#include <iterator>
 #include <utility>
 
 namespace glass {
+namespace {
+
+constexpr wchar_t DockSpanProperty[] = L"GlassDockbar.DockSpan";
+
+int ScreenRightBottom(HMONITOR monitorHandle, const MONITORINFO& monitor, const std::optional<POINT>& anchor,
+                      int panelWidth, int gap) {
+    int edgeBottom = monitor.rcMonitor.bottom - gap;
+    int panelLeft = monitor.rcMonitor.right - gap - std::max(panelWidth, 0);
+    struct TraySearch {
+        HMONITOR monitor;
+        int panelLeft;
+        int gap;
+        int top;
+        bool overlapsRight;
+    } search{monitorHandle, panelLeft, gap, monitor.rcMonitor.bottom, false};
+    EnumWindows(
+        [](HWND window, LPARAM data) -> BOOL {
+            auto& search = *reinterpret_cast<TraySearch*>(data);
+            if (!IsWindowVisible(window))
+                return TRUE;
+            wchar_t type[64]{};
+            GetClassNameW(window, type, std::size(type));
+            if (wcscmp(type, L"Shell_TrayWnd") && wcscmp(type, L"Shell_SecondaryTrayWnd"))
+                return TRUE;
+            if (MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) != search.monitor)
+                return TRUE;
+            RECT rect{};
+            if (!GetWindowRect(window, &rect) || rect.bottom - rect.top <= 8)
+                return FALSE;
+            search.top = std::min(search.top, static_cast<int>(rect.top));
+            auto packed = reinterpret_cast<std::uint64_t>(GetPropW(window, DockSpanProperty));
+            if (packed) {
+                LONG clientRight = static_cast<std::int32_t>(static_cast<std::uint32_t>(packed >> 32));
+                POINT rightPt{clientRight, 0};
+                if (ClientToScreen(window, &rightPt))
+                    search.overlapsRight = rightPt.x > search.panelLeft - search.gap;
+            } else {
+                search.overlapsRight = rect.right > search.panelLeft - search.gap;
+            }
+            return FALSE;
+        },
+        reinterpret_cast<LPARAM>(&search));
+    if (!search.overlapsRight)
+        return edgeBottom;
+    int bottom = std::min(monitor.rcWork.bottom - gap, search.top - gap);
+    if (anchor && anchor->y > monitor.rcMonitor.top && anchor->y < monitor.rcMonitor.bottom)
+        bottom = std::min(bottom, static_cast<int>(anchor->y) - gap);
+    return bottom;
+}
+
+}
 
 HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, ElementBounds bounds, bool center) {
     if (!host.window || bounds.height <= 0)
@@ -20,10 +74,6 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
         m_window = host.window;
         GetWindowRect(m_window, &m_native);
         m_monitor = MonitorFromWindow(m_window, MONITOR_DEFAULTTONEAREST);
-        if (m_placement == Placement::ScreenRight) {
-            SetPropW(m_window, window::ScreenPanelOverlay, reinterpret_cast<HANDLE>(1));
-            NotifyWinEvent(EVENT_OBJECT_REORDER, m_window, OBJID_WINDOW, CHILDID_SELF);
-        }
         hr = m_size.Attach(panel, m_invalidate);
         if (FAILED(hr))
             return hr;
@@ -34,8 +84,10 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
         return Restore();
     double scale = GetDpiForWindow(m_window) / 96.0;
     int gap = static_cast<int>(std::lround(8 * scale));
-    int bottom = m_placement == Placement::ScreenRight ? monitor.rcMonitor.bottom - gap
-                                                       : std::min(monitor.rcWork.bottom, anchor->y - gap);
+    int panelWidth = static_cast<int>(std::lround(bounds.width * scale));
+    int bottom = m_placement == Placement::ScreenRight
+                     ? ScreenRightBottom(m_monitor, monitor, anchor, panelWidth, gap)
+                     : std::min(monitor.rcWork.bottom, anchor->y - gap);
     int top = m_placement == Placement::ScreenRight ? monitor.rcMonitor.top + gap : monitor.rcWork.top;
     double available = std::max(1.0, (bottom - top) / scale);
     // Limit the layout itself so tall menus keep their footer and scroll their content.
@@ -54,7 +106,7 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
     MapWindowPoints(host.island, m_window, &origin, 1);
     m_center = center;
     m_left = origin.x + static_cast<int>(std::lround(bounds.x * scale));
-    m_width = static_cast<int>(std::lround(bounds.width * scale));
+    m_width = panelWidth;
     m_right = client.right - origin.x - static_cast<int>(std::lround((bounds.x + bounds.width) * scale));
     m_bottom = client.bottom - origin.y - static_cast<int>(std::lround((bounds.y + bounds.height) * scale));
     m_measured = true;
@@ -87,8 +139,9 @@ bool PopupPlacement::Position(WINDOWPOS& position) {
     int width = position.flags & SWP_NOSIZE ? rect.right - rect.left : position.cx;
     int bottomFrame = rect.bottom - origin.y - client.bottom;
     int gap = MulDiv(8, GetDpiForWindow(m_window), 96);
-    int bottom = m_placement == Placement::ScreenRight ? monitor.rcMonitor.bottom - gap
-                                                       : std::min(monitor.rcWork.bottom, anchor->y - gap);
+    int bottom = m_placement == Placement::ScreenRight
+                     ? ScreenRightBottom(m_monitor, monitor, anchor, m_width, gap)
+                     : std::min(monitor.rcWork.bottom, anchor->y - gap);
     if (position.flags & SWP_NOMOVE)
         position.x = rect.left;
     if (m_placement == Placement::ScreenRight)
@@ -106,10 +159,6 @@ HRESULT PopupPlacement::Restore() {
     HWND window = std::exchange(m_window, nullptr);
     if (window)
         RemoveWindowSubclass(window, WindowProc, reinterpret_cast<UINT_PTR>(this));
-    if (window && m_placement == Placement::ScreenRight) {
-        RemovePropW(window, window::ScreenPanelOverlay);
-        NotifyWinEvent(EVENT_OBJECT_REORDER, window, OBJID_WINDOW, CHILDID_SELF);
-    }
     HRESULT hr = m_limits.RestoreAll();
     if (window && m_measured)
         SetWindowPos(window, nullptr, m_native.left, m_native.top, 0, 0,
@@ -132,7 +181,6 @@ LRESULT CALLBACK PopupPlacement::WindowProc(HWND window, UINT message, WPARAM wP
             (position.flags & SWP_SHOWWINDOW))
             self.Position(position);
     } else if (message == WM_NCDESTROY) {
-        RemovePropW(window, window::ScreenPanelOverlay);
         RemoveWindowSubclass(window, WindowProc, subclass);
         self.m_window = nullptr;
         self.m_measured = false;
