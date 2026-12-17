@@ -16,7 +16,8 @@ struct DockGeometry {
 
 inline DockGeometry ResolveDockGeometry(const Settings& settings, double contentWidth, double contentHeight,
                                         double availableWidth, double sectionGap = 0) {
-    double height = std::max(settings.height, contentHeight + 2 * DockVerticalInset);
+    double height = std::max(settings.height, double(Settings::MinHeight));
+    double verticalInset = std::clamp((height - contentHeight) / 2.0, 0.0, DockVerticalInset);
     double scale = 1;
     double elementsWidth = std::max(0.0, contentWidth - sectionGap);
     if (settings.adaptiveContent && elementsWidth > 0 && contentHeight > 0) {
@@ -24,7 +25,7 @@ inline DockGeometry ResolveDockGeometry(const Settings& settings, double content
             settings.width > 0
                 ? std::min(availableWidth, std::max(settings.width, contentWidth + 2 * DockHorizontalInset))
                 : availableWidth;
-        scale = std::max(1.0, std::min((height - 2 * DockVerticalInset) / contentHeight,
+        scale = std::max(1.0, std::min((height - 2 * verticalInset) / contentHeight,
                                        (limit - 2 * DockHorizontalInset - sectionGap) / elementsWidth));
     }
     contentWidth = elementsWidth * scale + sectionGap;
