@@ -3,9 +3,16 @@
 #include <cwchar>
 #include <dwmapi.h>
 #include <iterator>
+#include <shellapi.h>
 
 namespace glass::window {
 namespace {
+
+bool IsTaskbarAutoHide() {
+    APPBARDATA data{};
+    data.cbSize = sizeof(data);
+    return (SHAppBarMessage(ABM_GETSTATE, &data) & ABS_AUTOHIDE) != 0;
+}
 
 bool Visible(HWND window) {
     DWORD cloaked = 0;
@@ -76,8 +83,9 @@ LayerTarget ResolveDockLayer(HWND foreground, HMONITOR monitor, MaximizeMode mod
     if (role == WindowRole::Desktop || MonitorFromWindow(foreground, MONITOR_DEFAULTTONULL) != monitor)
         return target;
     MONITORINFO info{sizeof(info), {}, {}, 0};
-    if (GetMonitorInfoW(monitor, &info) && ((mode == MaximizeMode::CoverDock && IsZoomed(foreground)) ||
-                                            IsFullscreen(foreground, info.rcMonitor)))
+    bool coverMaximized = mode == MaximizeMode::CoverDock && !IsTaskbarAutoHide();
+    if (GetMonitorInfoW(monitor, &info) &&
+        ((coverMaximized && IsZoomed(foreground)) || IsFullscreen(foreground, info.rcMonitor)))
         target = {LayerPlacement::Behind, foreground, GetWindowThreadProcessId(foreground, nullptr)};
     return target;
 }
