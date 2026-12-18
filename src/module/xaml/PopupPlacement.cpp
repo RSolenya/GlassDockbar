@@ -30,6 +30,8 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
         hr = m_size.Attach(panel, m_invalidate);
         if (FAILED(hr))
             return hr;
+    } else {
+        m_monitor = MonitorFromWindow(m_window, MONITOR_DEFAULTTONEAREST);
     }
     auto anchor = window::PopupAnchor::Read(m_monitor);
     MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
@@ -84,16 +86,24 @@ HRESULT PopupPlacement::Apply(const XamlHost& host, const Element& panel, Elemen
 bool PopupPlacement::Position(WINDOWPOS& position) {
     if (!m_measured || m_moving)
         return false;
-    auto anchor = window::PopupAnchor::Read(m_monitor);
-    MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
     RECT rect{}, client{};
     POINT origin{};
-    if ((!anchor && m_placement == Placement::AboveDock) || !GetMonitorInfoW(m_monitor, &monitor) ||
-        !GetWindowRect(m_window, &rect) || !GetClientRect(m_window, &client) ||
+    if (!GetWindowRect(m_window, &rect) || !GetClientRect(m_window, &client) ||
         !ClientToScreen(m_window, &origin))
         return false;
     int height = position.flags & SWP_NOSIZE ? rect.bottom - rect.top : position.cy;
     int width = position.flags & SWP_NOSIZE ? rect.right - rect.left : position.cx;
+    if (!(position.flags & SWP_NOMOVE)) {
+        RECT target{position.x, position.y, position.x + std::max(1, width),
+                    position.y + std::max(1, height)};
+        m_monitor = MonitorFromRect(&target, MONITOR_DEFAULTTONEAREST);
+    } else {
+        m_monitor = MonitorFromWindow(m_window, MONITOR_DEFAULTTONEAREST);
+    }
+    auto anchor = window::PopupAnchor::Read(m_monitor);
+    MONITORINFO monitor{sizeof(monitor), {}, {}, 0};
+    if ((!anchor && m_placement == Placement::AboveDock) || !GetMonitorInfoW(m_monitor, &monitor))
+        return false;
     int bottomFrame = rect.bottom - origin.y - client.bottom;
     double scale = GetDpiForWindow(m_window) / 96.0;
     int gap = MulDiv(8, GetDpiForWindow(m_window), 96);
@@ -136,7 +146,13 @@ LRESULT CALLBACK PopupPlacement::WindowProc(HWND window, UINT message, WPARAM wP
     if (message == WM_WINDOWPOSCHANGING && !self.m_moving) {
         auto& position = *reinterpret_cast<WINDOWPOS*>(lParam);
         if (!(position.flags & SWP_NOMOVE)) {
-            self.m_native = {position.x, position.y, position.x + 1, position.y + 1};
+            RECT current{};
+            GetWindowRect(window, &current);
+            LONG w = (position.flags & SWP_NOSIZE) ? std::max<LONG>(1, current.right - current.left)
+                                                   : std::max<LONG>(1, position.cx);
+            LONG h = (position.flags & SWP_NOSIZE) ? std::max<LONG>(1, current.bottom - current.top)
+                                                   : std::max<LONG>(1, position.cy);
+            self.m_native = {position.x, position.y, position.x + w, position.y + h};
             self.m_monitor = MonitorFromRect(&self.m_native, MONITOR_DEFAULTTONEAREST);
         }
         if (!(position.flags & SWP_NOMOVE) || !(position.flags & SWP_NOSIZE) ||
